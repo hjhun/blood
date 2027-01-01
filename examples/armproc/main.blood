@@ -26,7 +26,7 @@ priv fn shell(script: str) -> std.sys.Command {
     cmd
 }
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Signals } fails { std.sys.IoError, std.os.Errno } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Signals } fails { std.sys.IoError, std.os.Errno } {
     let start = std.sys.Clock.now()
     std.sys.Clock.sleep(std.time.millis(10))
     let elapsed = std.sys.Clock.now() - start
