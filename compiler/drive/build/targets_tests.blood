@@ -1166,8 +1166,8 @@ test "K2 build targets admit wasm, Apple app, library, header, IR and state flag
     assert qv2_link_refusal(.CDylib, "x86_64-unknown-linux-gnu", Option.Some("app.h")) is Option.None
     assert qv2_link_refusal(.CDylib, "android-arm64", Option.None) is Option.None
     assert qv2_link_refusal(.StaticLib, "android-arm64", Option.None) is Option.None
-    let bad_rule = qv2_link_refusal(.StaticLib, "linux-armv7", Option.None)
-    assert bad_rule is Option.Some(why) && why.contains("unrecognized target 'linux-armv7'") && why.contains("\nsupported: ") && why.contains("linux-x64") && why.contains("android-arm64")
+    let bad_rule = qv2_link_refusal(.StaticLib, "linux-armv6", Option.None)
+    assert bad_rule is Option.Some(why) && why.contains("unrecognized target 'linux-armv6'") && why.contains("\nsupported: ") && why.contains("linux-x64") && why.contains("android-arm64")
 }
 
 test "K2 wasm uses reached manifest directories before LLVM emission" {
@@ -1741,5 +1741,14 @@ test "K2 library namespace scope excludes external sibling packages and exact ta
             ""
         } catch { HostRefusal { text } => text }
         assert tied_err.contains("more than one package")
+    }
+}
+
+test "ARMv7 Linux restricts linking to executables" {
+    for name in ["linux-armv7", "armv7-unknown-linux-gnueabihf"] {
+        assert qv2_link_refusal(.Executable, name, .None) is .None
+        for kind in [blood.drive_core.LinkKind.CDylib, .Dylib, .HostExport, .StaticLib] {
+            assert qv2_link_refusal(kind, name, .None) == .Some("linux-armv7 supports executables only")
+        }
     }
 }

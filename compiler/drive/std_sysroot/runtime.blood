@@ -22,7 +22,7 @@ priv enum K2StdCloseReuse {
 
 priv fn k2_target_os_bit(target: compiler.LlvmTarget) -> Option<u8> {
     let want: std.os.Os = match target {
-        .X86_64Linux | .Aarch64Linux => .Linux
+        .X86_64Linux | .Aarch64Linux | .Armv7Linux => .Linux
         .Aarch64MacOs | .X86_64MacOs => .MacOs
         .X86_64Windows | .Aarch64Windows => .Windows
         .Wasm32Unknown | .Wasm32Wasi => .Wasm

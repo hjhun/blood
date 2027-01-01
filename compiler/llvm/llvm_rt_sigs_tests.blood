@@ -332,7 +332,7 @@ test "unit_stack_probe_attrs covers every LlvmTarget and lowers to real probes i
         LlvmTarget.Aarch64MacCatalyst, LlvmTarget.Aarch64Tvos,
         LlvmTarget.Aarch64TvosSimulator, LlvmTarget.Aarch64Xros,
         LlvmTarget.Aarch64XrosSimulator, LlvmTarget.Aarch64Watchos,
-        LlvmTarget.Aarch64WatchosSimulator, LlvmTarget.Aarch64Android,
+        LlvmTarget.Aarch64WatchosSimulator, LlvmTarget.Aarch64Android, LlvmTarget.Armv7Linux,
     ]
     let want_warn = "\"warn-stack-size\"=\"${MAX_STACK_FRAME_BYTES}\""
     assert want_warn == "\"warn-stack-size\"=\"16777216\""
@@ -630,7 +630,7 @@ test "C_RT_SIGS single table derives unique symbols, exact ASCII first-byte mask
     assert all_b64.len() == 6068
     assert rt_decl_fingerprint(all_b64) == 1107110912
     assert all_b32.len() == 6068
-    assert rt_decl_fingerprint(all_b32) == 3049806809
+    assert rt_decl_fingerprint(all_b32) == 4092205926
     for b in 0..256 { assert c_rt_first_byte_ok(b.to_u8()) == firsts[b] }
     for miss in [
         "", "!", "A", "WaitOnAddres", "WaitOnAddresse", "_NSGetEnviron0", "__error0",
@@ -967,8 +967,8 @@ priv fn rt_c_ty_width_dependent(ty: RtCTy) -> bool {
 test "C_RT_SIG_SPECS is unified, sorted, and resolves exact B32 differences without a duplicate table" {
     assert C_RT_SIG_SPECS.len == C_RT_SIGS.len() && C_RT_SIGS.len() == C_RT_SIGS_32.len()
     let want_b32: Vec<str> = [
-        "calloc", "malloc", "memchr", "memcmp", "memcpy", "memmove", "memset",
-        "posix_memalign", "pread", "read", "realloc", "snprintf", "strlen", "write",
+        "calloc", "dlsym", "getauxval", "madvise", "malloc", "memchr", "memcmp", "memcpy", "memmove", "memset",
+        "mmap", "mprotect", "munmap", "posix_memalign", "pread", "read", "realloc", "snprintf", "strlen", "syscall", "write",
     ]
     let diff_syms: Vec<str> = []
     for i in 0..C_RT_SIG_SPECS.len {
@@ -1303,8 +1303,8 @@ priv fn has_emit_row_text(rows: Vec<EmitRow>, key: str, want: str) -> bool {
     } else { false }
 }
 
-test "base_unit_c_decls_for matches canonical C_RT_SIGS and DECL_* across all 18 targets" {
-    assert TARGET_PROFILES.len == 18u64
+test "base_unit_c_decls_for matches canonical C_RT_SIGS and DECL_* across all 19 targets" {
+    assert TARGET_PROFILES.len == 19u64
     let common_c: Vec<str> = ["printf", "fflush", "_exit", "malloc", "free", "memcmp", "strcmp", "strtoll", "strtoull", "strtod"]
     let posix_c: Vec<str> = ["dprintf", "dup2", "posix_memalign"]
     let rebuilt: Vec<EmitRow> = Vec.with_capacity(23u64)

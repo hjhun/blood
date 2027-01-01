@@ -1221,3 +1221,32 @@ test "elf_deplibs: link_ld_flag_libs and link_declared_libs skip reserved, non-p
     })
     assert decl.len() == 3u64 && decl.contains("m") && decl.contains("dl") && decl.contains("z")
 }
+
+test "ARMv7 ELF32 link checks declared libraries and rejects truncated section tables" {
+    // Elf32_Ehdr, a null section, one dependent-libraries section, then "m\0".
+    let obj: Vec<u8> = [0x7fu8, 0x45, 0x4c, 0x46, 1, 1, 1]
+    while obj.len() < 16 { obj.push(0u8) }
+    push_u16(mut obj, 1, true)
+    push_u16(mut obj, 40, true)
+    push_u32(mut obj, 1u32, true)
+    while obj.len() < 32 { obj.push(0u8) }
+    push_u32(mut obj, 52u32, true)
+    push_u32(mut obj, 0x05000000u32, true)
+    for value in [52u64, 0, 0, 40, 2, 0] { push_u16(mut obj, value, true) }
+    while obj.len() < 96 { obj.push(0u8) }
+    push_u32(mut obj, binfmt.SHT_LLVM_DEPENDENT_LIBRARIES, true)
+    while obj.len() < 108 { obj.push(0u8) }
+    push_u32(mut obj, 132u32, true)
+    push_u32(mut obj, 2u32, true)
+    while obj.len() < 132 { obj.push(0u8) }
+    obj.push('m')
+    obj.push(0u8)
+    let disk = mem_files()
+    let plan = LinkPlan { objects: ["arm.o"], out_path: "app", target: LINUX_ARMV7 }
+    disk_replace(mut disk, "arm.o", obj.clone())?
+    assert deplib_reject_err(plan, LinkInputs {}, mut disk).contains("undeclared ELF .deplibs")
+    assert deplib_reject_err(plan, LinkInputs { libs: ["m"] }, mut disk) == ""
+    assert binfmt.arm_object_sections(obj.view_of()[0..131]) is .None
+    obj[18] = 62u8
+    assert binfmt.arm_object_sections(obj.view_of()) is .None
+}

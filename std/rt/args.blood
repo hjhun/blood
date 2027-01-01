@@ -14,6 +14,16 @@
 /// lossily so iterating `environ` never traps or drops subsequent variables.
 namespace std.rt;
 
+/// Process argv and environ are arrays of native C pointers, including on ILP32.
+@inline(always)
+priv fn process_vector_at(base: u64, index: u64) -> u64 {
+    if std.mem.size_of<Box<u8>>() == 4 {
+        str_load_u32(base, index * 4u64)
+    } else {
+        rt_load_u64(base, index * 8u64)
+    }
+}
+
 /// The program's `index`th command-line argument after its own name, or `None` past the last.
 /// Natively that is `argv[index + 1]`; under `blood run` it is the run's `index`th argument.
 /// Invalid UTF-8 bytes decode lossily with `U+FFFD`.
@@ -56,7 +66,7 @@ pub fn std.rt.arg0_bytes() -> Option<std.bytes.Bytes> {
     let argc: u64 = rt_state_get(std.rt.STATE_ARGC)
     let argv: u64 = rt_state_get(std.rt.STATE_ARGV)
     if argv == 0u64 || argc == 0u64 || argc > 2147483647u64 { return .None }
-    let base: u64 = rt_load_u64(argv, 0u64)
+    let base: u64 = process_vector_at(argv, 0u64)
     if base == 0u64 { return .None }
     let len: u64 = provide { std.rt.RtSys } {
         std.rt.RtSys.strlen(std.rt.CStrPtr.Raw { addr: base })
@@ -380,7 +390,7 @@ priv fn rt_env_snapshot_build() -> u64 {
     let data_len: u64 = 0u64
     if env != 0u64 {
         loop (i: u64 = 0u64) {
-            let base: u64 = rt_load_u64(env, i * 8u64)
+            let base: u64 = process_vector_at(env, i)
             if base == 0u64 { break }
             let len: u64 = provide { std.rt.RtSys } {
                 std.rt.RtSys.strlen(std.rt.CStrPtr.Raw { addr: base })
@@ -421,7 +431,7 @@ priv fn rt_arg_span(index: u64) -> (u64, u64) {
     if argv == 0u64 || index >= count {
         (0u64, 0u64)
     } else {
-        let base: u64 = rt_load_u64(argv, (index + 1u64) * 8u64)
+        let base: u64 = process_vector_at(argv, index + 1u64)
         if base == 0u64 {
             (0u64, 0u64)
         } else {
@@ -437,7 +447,7 @@ priv fn rt_arg_span(index: u64) -> (u64, u64) {
 @overflow(trap)
 priv fn rt_env_entry(env: u64, index: u64) -> u64 {
     loop (i: u64 = 0) {
-        let entry: u64 = rt_load_u64(env, i * 8u64)
+        let entry: u64 = process_vector_at(env, i)
         if entry == 0u64 || i == index {
             break entry
         } else {

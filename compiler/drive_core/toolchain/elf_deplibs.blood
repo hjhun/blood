@@ -108,14 +108,20 @@ pub fn push_elf64_file_deplibs(
     bytes: [u8],
     file: binfmt.Elf64File,
 ) -> Result<(), str> {
-    let sh_count = file.shdrs.len()
-    if sh_count == 0u64 { return .Ok(()) }
     let si = if file.ehdr.e_type == binfmt.ET_REL { file.ehdr.e_shstrndx } else { 0u64 }
+    push_section_deplibs(mut out, mut seen, bytes, si, file.shdrs.view_of())
+}
+
+priv fn push_section_deplibs(
+    mut out: Vec<str>, mut seen: Set<str>, bytes: [u8], si: u64, sections: [binfmt.Shdr],
+) -> Result<(), str> {
+    let sh_count = sections.len()
+    if sh_count == 0u64 { return .Ok(()) }
     let strtab_span: Option<(u64, u64)> = if si == 0u64 {
         .None
     } else {
         if si >= sh_count { return .Err("malformed ELF section-header string table") }
-        let st = file.shdrs[si]
+        let st = sections[si]
         if elf64_check_shstrtab_hdr(st, bytes.len()) is .Err(err) { return .Err(err) }
         if bytes[st.sh_offset] != 0u8 || bytes[st.sh_offset + st.sh_size - 1u64] != 0u8 {
             return .Err("malformed ELF section-header string table")
@@ -123,7 +129,7 @@ pub fn push_elf64_file_deplibs(
         .Some((st.sh_offset, st.sh_size))
     }
     let scanned_bytes = 0u64
-    for sh in file.shdrs {
+    for sh in sections {
         let is_deplibs = if sh.sh_type == binfmt.SHT_LLVM_DEPENDENT_LIBRARIES {
             true
         } else if sh.sh_type == compiler.SHT_PROGBITS {
@@ -158,7 +164,7 @@ pub fn push_elf64_file_deplibs(
 
 /// Append the names from every `ar` member that is itself an ELF64 image `binfmt` can parse.
 priv fn ar_push_deplibs_checked(
-    bytes: [u8], mut out: Vec<str>, mut seen: Set<str>,
+    bytes: [u8], mut out: Vec<str>, mut seen: Set<str>, width: compiler.PtrWidth = .B64,
 ) -> Result<(), str> {
     let .Some(archive) = binfmt.parse_ar(bytes) else {
         return .Err("malformed ELF archive member header")
@@ -172,7 +178,7 @@ priv fn ar_push_deplibs_checked(
             return .Err("truncated ELF archive member payload")
         }
         if !has_elf_magic(member) { continue }
-        if elf64_push_deplibs_obj_checked(member, mut out, mut seen) is .Err(e) { return .Err(e) }
+        if elf64_push_deplibs_obj_checked(member, mut out, mut seen, width) is .Err(e) { return .Err(e) }
     }
     .Ok(())
 }
@@ -181,8 +187,14 @@ priv fn ar_push_deplibs_checked(
 /// `binfmt` owns every header, section-table and archive-header walk; on real disks
 /// `elf64_deplibs_from_system_fd` streams the same checks via `read_at`.
 priv fn elf64_push_deplibs_obj_checked(
-    bytes: [u8], mut out: Vec<str>, mut seen: Set<str>,
+    bytes: [u8], mut out: Vec<str>, mut seen: Set<str>, width: compiler.PtrWidth = .B64,
 ) -> Result<(), str> {
+    if width is .B32 && has_elf_magic(bytes) {
+        let .Some((names, sections)) = binfmt.arm_object_sections(bytes) else {
+            return .Err("malformed or unsupported ARM ELF32 object")
+        }
+        return push_section_deplibs(mut out, mut seen, bytes, names, sections.view_of())
+    }
     let .Some(file) = binfmt.parse_elf64(bytes) else {
         if has_elf_magic(bytes) { return .Err("malformed or unsupported ELF header") }
         return .Ok(())
@@ -191,14 +203,14 @@ priv fn elf64_push_deplibs_obj_checked(
 }
 
 priv fn elf64_push_deplibs_checked(
-    bytes: [u8], mut out: Vec<str>, mut seen: Set<str>,
+    bytes: [u8], mut out: Vec<str>, mut seen: Set<str>, width: compiler.PtrWidth = .B64,
 ) -> Result<(), str> {
     if bytes.len() == 0 { return .Err("empty ELF link input") }
     if has_thin_ar_magic(bytes) {
         return .Err("unsupported thin archive cannot be verified for ELF .deplibs")
     }
-    if has_ar_magic(bytes) { return ar_push_deplibs_checked(bytes, mut out, mut seen) }
-    elf64_push_deplibs_obj_checked(bytes, mut out, mut seen)
+    if has_ar_magic(bytes) { return ar_push_deplibs_checked(bytes, mut out, mut seen, width) }
+    elf64_push_deplibs_obj_checked(bytes, mut out, mut seen, width)
 }
 
 priv const ELF_DEPLIBS_SHDR_CHUNK: u64 = 64u64 * 1024u64
@@ -669,8 +681,11 @@ priv fn elf64_deplibs_from_disk_with_buf(
     mut strtab_buf: std.bytes.Bytes,
     mut out: Vec<str>,
     mut seen: Set<str>,
+    width: compiler.PtrWidth = .B64,
 ) -> Result<(), str> {
-    if disk.is_system() {
+    // The streaming reader handles ELF64. ARM objects use the same checked section
+    // walk as memory-backed inputs, including archive members and optional libraries.
+    if width is .B64 && disk.is_system() {
         return provide { std.sys.SystemFs } {
             elf64_deplibs_from_system_fd(path, mut scratch, mut sec_buf, mut strtab_buf, mut out, mut seen)
         }
@@ -680,7 +695,7 @@ priv fn elf64_deplibs_from_disk_with_buf(
         IoFailed { .. } => return .Err("unreadable ELF input `${path}`")
     }
     if bytes.len() == 0 { return .Err("empty ELF link input `${path}`") }
-    match elf64_push_deplibs_checked(bytes.view_of(), mut out, mut seen) {
+    match elf64_push_deplibs_checked(bytes.view_of(), mut out, mut seen, width) {
         .Err(err) => .Err("${err} in `${path}`")
         .Ok(()) => .Ok(())
     }
@@ -802,7 +817,7 @@ priv fn link_inputs_scan_elf_deplibs(plan: LinkPlan, inputs: LinkInputs, mut dis
     let objs = link_dedup_objects(plan, inputs)
     for o in objs {
         let res = elf64_deplibs_from_disk_with_buf(
-            mut disk, o, mut scratch, mut sec_buf, mut strtab_buf, mut deplibs, mut seen,
+            mut disk, o, mut scratch, mut sec_buf, mut strtab_buf, mut deplibs, mut seen, plan.target.profile().ptr_width,
         )
         if res is .Err(err) {
             fail LinkFault.Cc { at: "link ${plan.out_path}", exit: 1u32, stderr: err }

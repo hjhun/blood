@@ -585,6 +585,11 @@ priv const DECL_FUTEX_WAKE_BY_ADDRESS_ALL_LINE: str = base_c_decl_line("WakeByAd
 /// `@__blood_futex_wake_all`'s Linux/Android `SYS_futex` declaration and helper. `nr` is the
 /// target's `SYS_futex` number: `98` asm-generic (AArch64 Linux and Android) and `202` x86-64.
 priv fn push_futex_syscall_wake_all(mut out: str, target: LlvmTarget, nr: str) {
+    if target is .Armv7Linux {
+        out.push(base_c_decl_line("syscall", .B32))
+        out.push("\ndefine internal void @__blood_futex_wake_all(i64 %a) cold noinline #0 {\nentry:\n  %p = inttoptr i64 %a to ptr\n  %r = call i32 (i32, ...) @syscall(i32 $nr, ptr %p, i32 129, i32 2147483647, ptr null, ptr null, i32 0)\n  ret void\n}\n\n")
+        return
+    }
     let decl = if target_uses_nonlazybind(target) {
         DECL_FUTEX_SYSCALL_LINE_NONLAZY
     } else {
@@ -629,6 +634,7 @@ priv fn write_mutex_unwind(mut out: str, link: str, target: LlvmTarget) {
             out.push("define internal void @__blood_futex_wake_all(i64 %a) cold noinline #0 {\nentry:\n  ret void\n}\n\n")
         }
         .Aarch64Linux | .Aarch64Android => push_futex_syscall_wake_all(mut out, target, "98")
+        .Armv7Linux => push_futex_syscall_wake_all(mut out, target, "240")
         .X86_64Linux => push_futex_syscall_wake_all(mut out, target, "202")
     }
     let head_w = std.sync.TLS_HELD_MUTEX / 8u64

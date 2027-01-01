@@ -78,7 +78,7 @@ priv fn posix_crash_target_layout(target: LlvmTarget) -> Option<CrashTargetLayou
         LlvmTarget.X86_64Windows
         | LlvmTarget.Aarch64Windows
         | LlvmTarget.Wasm32Unknown
-        | LlvmTarget.Wasm32Wasi => .None
+        | LlvmTarget.Armv7Linux | LlvmTarget.Wasm32Wasi => .None
     }
 }
 
@@ -100,7 +100,7 @@ pub fn crash_target_layout(target: LlvmTarget) -> CrashTargetLayout {
         .None => {
             let ret_sub: u64 = match target_profile(target).arch {
                 TargetArch.Aarch64 => 4
-                TargetArch.X86_64 | TargetArch.Wasm32 => 1
+                TargetArch.X86_64 | TargetArch.Armv7 | TargetArch.Wasm32 => 1
             }
             CrashTargetLayout {
                 sigbus: 0, sig_unblock: 0, sa_size: 0, sa_handler_off: 0, sa_flags_off: 0, sa_flags: 0,
@@ -600,8 +600,8 @@ priv fn push_crash_handler(mut out: str, link: str, layout: CrashTargetLayout) {
     ])
 }
 
-/// Minimal WASM runtime unwind stubs: keeps `RT_SIGS` defined without POSIX `sigaltstack`/`sigaction`.
-priv fn push_wasm_crash_stubs(mut out: str, link: str) {
+/// Minimal runtime unwind stubs for targets without a supported signal frame: keeps `RT_SIGS` defined without POSIX `sigaltstack`/`sigaction`.
+priv fn push_crash_stubs(mut out: str, link: str) {
     out.push("define ${link}void @__blood_unwind_write(i32 %signo, i64 %addr, i64 %pc, i64 %fp, i64 %sp, i64 %leaf) cold noinline #0 {\nentry:\n  ret void\n}\n\n")
     out.push("define ${link}void @__blood_crash_handler(i32 %signo, ptr %info, ptr %uc) cold noinline #0 {\nentry:\n  ret void\n}\n\n")
     out.push("define ${link}void @__blood_rt_thread_init() cold noinline #0 {\nentry:\n  ret void\n}\n\n")
@@ -1284,8 +1284,8 @@ pub fn push_crash_unwind_runtime(mut out: str, link: str, target: LlvmTarget, li
         push_windows_crash_runtime(mut out, link, target, library, mode)
         return
     }
-    if target_is_wasm(target) {
-        push_wasm_crash_stubs(mut out, link)
+    if target_is_wasm(target) || target is .Armv7Linux {
+        push_crash_stubs(mut out, link)
         return
     }
     let layout = crash_target_layout(target)

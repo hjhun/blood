@@ -1,0 +1,5 @@
+Package {
+    name: "armv7"
+    version: "0.1.0"
+    entry: "armv7.main"
+}

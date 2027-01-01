@@ -55,6 +55,7 @@ pub fn c_aggregate_abi_with(m: BirModule, mut memo: EmitMemo, abi: CAbi, def: u3
     }
     let tname = c_agg_type_name(m, mut memo, def)?
     match abi {
+        CAbi.Aapcs32 => fail BodyGap { reason: "ARMv7 C records by value are unsupported" }
         CAbi.Aapcs64 => aapcs_agg(m, mut memo.abi, def, l, hfa, aapcs_align)
         CAbi.SysV64 => sysv_agg(m, mut memo.abi, def, tname, l)
         CAbi.Win64 => win64_agg(l)

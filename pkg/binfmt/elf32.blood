@@ -1,0 +1,42 @@
+/// ELF32 ARM relocatable objects. Widen offsets to the common section representation.
+namespace binfmt
+
+priv const EM_ARM: u16 = 40
+
+/// Read the section name table index and section headers of an ELF32 little-endian ARM object.
+/// Reject program images and invalid table bounds before allocating any rows.
+pub fn arm_object_sections(bytes: [u8]) -> Option<(u64, Vec<Shdr>)> {
+    if bytes.len() < 52 || std.bytes.load_u32_le(bytes, 0) != ELF_MAGIC
+        || bytes[4] != ELF_CLASS32 || bytes[5] != ELF_DATA_2LSB || bytes[6] != ELF_VERSION_CURRENT
+        || std.bytes.load_u16_le(bytes, 16) != ET_REL || std.bytes.load_u16_le(bytes, 18) != EM_ARM
+        || std.bytes.load_u32_le(bytes, 20) != 1 || std.bytes.load_u32_le(bytes, 28) != 0
+        || std.bytes.load_u16_le(bytes, 40) != 52 || std.bytes.load_u16_le(bytes, 44) != 0
+    { return .None }
+    let start = std.bytes.load_u32_le(bytes, 32).to_u64()
+    let stride = std.bytes.load_u16_le(bytes, 46).to_u64()
+    let count = std.bytes.load_u16_le(bytes, 48).to_u64()
+    let names = std.bytes.load_u16_le(bytes, 50).to_u64()
+    if start < 52 || start > bytes.len() || stride < 40 { return .None }
+    let room = (bytes.len() - start) / stride
+    if room == 0 { return .None }
+    if count == 0 { count = std.bytes.load_u32_le(bytes, start + 20).to_u64() }
+    if names == SHN_XINDEX.to_u64() { names = std.bytes.load_u32_le(bytes, start + 24).to_u64() }
+    if count == 0 || count > room || names >= count { return .None }
+    let rows = Vec.with_capacity<Shdr>(count)
+    for i in 0..count {
+        let at = start + i * stride
+        rows.push(Shdr {
+            sh_name: std.bytes.load_u32_le(bytes, at),
+            sh_type: std.bytes.load_u32_le(bytes, at + 4),
+            sh_flags: std.bytes.load_u32_le(bytes, at + 8).to_u64(),
+            sh_addr: std.bytes.load_u32_le(bytes, at + 12).to_u64(),
+            sh_offset: std.bytes.load_u32_le(bytes, at + 16).to_u64(),
+            sh_size: std.bytes.load_u32_le(bytes, at + 20).to_u64(),
+            sh_link: std.bytes.load_u32_le(bytes, at + 24),
+            sh_info: std.bytes.load_u32_le(bytes, at + 28),
+            sh_addralign: std.bytes.load_u32_le(bytes, at + 32).to_u64(),
+            sh_entsize: std.bytes.load_u32_le(bytes, at + 36).to_u64(),
+        })
+    }
+    .Some((names, rows))
+}

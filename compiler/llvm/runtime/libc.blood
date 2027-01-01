@@ -41,6 +41,16 @@ pub fn target_errno_fn(t: LlvmTarget) -> str {
 /// 64-bit-inode `struct stat` (arm64 macOS exports only the unsuffixed names). Returns `None`
 /// when no rewrite applies (zero allocation on the hot path). // kaizen:allow-compat
 pub fn target_c_symbol_alias(t: LlvmTarget, symbol: str) -> Option<str> {
+    if t is .Armv7Linux {
+        // Blood uses 64-bit timespec fields and positional file offsets on ILP32 too.
+        return match symbol {
+            "clock_gettime" => .Some("__clock_gettime64")
+            "nanosleep" => .Some("__nanosleep64")
+            "pread" => .Some("pread64")
+            "pwrite" => .Some("pwrite64")
+            _ => .None
+        }
+    }
     if t is LlvmTarget.Aarch64Android && symbol == "__errno_location" {
         return Option.Some("__errno")
     }

@@ -372,6 +372,9 @@ pub fn qv2_link_refusal(
         return .Some(why)
     }
     let parsed_opt = (try blood.drive_core.Target.parse_or_host(target)).ok()
+    if parsed_opt is .Some(pt) && pt.arch() is .Armv7 && !(kind is .Executable) {
+        return .Some("linux-armv7 supports executables only")
+    }
     if parsed_opt is .Some(pt) && blood.drive_core.link_is_apple_app(pt) && !blood.drive_core.link_is_archive(kind) {
         return .Some("Apple app targets build static archives only: pass --staticlib")
     }

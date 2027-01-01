@@ -25,8 +25,8 @@ priv fn project_target_spec_no_alloc(s: TargetSpec) -> (TargetProfile, ParsedEnv
     (s.profile(), s.env(), s.default_cpu_flag())
 }
 
-test "TargetSpec covers all 20 distinct targets with zero-alloc projections and Pack roundtrip" {
-    let specs: [TargetSpec; 20] = [
+test "TargetSpec covers all 21 distinct targets with zero-alloc projections and Pack roundtrip" {
+    let specs: [TargetSpec; 21] = [
         TargetSpec.macos(.Aarch64), TargetSpec.macos(.X86_64),
         TargetSpec.apple_app(.Ios(.Device)), TargetSpec.apple_app(.Ios(.Simulator)),
         TargetSpec.apple_app(.MacCatalyst),
@@ -36,7 +36,7 @@ test "TargetSpec covers all 20 distinct targets with zero-alloc projections and 
         TargetSpec.linux(.X86_64), TargetSpec.linux(.X86_64, .Musl),
         TargetSpec.linux(.Aarch64), TargetSpec.linux(.Aarch64, .Musl),
         TargetSpec.windows(.X86_64), TargetSpec.windows(.Aarch64),
-        .Android,
+        .Android, .Armv7Linux,
         TargetSpec.wasm32(.Freestanding), TargetSpec.wasm32(.WasiP1),
     ]
     for i in 0..specs.len() {
@@ -44,6 +44,7 @@ test "TargetSpec covers all 20 distinct targets with zero-alloc projections and 
         let (p, env, cpu_flag) = project_target_spec_no_alloc(s)
         let want_cpu: Option<str> = match p.arch {
             .X86_64 => .Some("-march=x86-64-v3"),
+            .Armv7 => .None,
             .Wasm32 => .Some("-msimd128"),
             .Aarch64 if p.os is .Linux => .Some("-march=armv8.2-a+dotprod+lse"),
             .Aarch64 if p.os is .Windows => .Some("-march=armv8-a+lse+crypto"),
@@ -80,4 +81,19 @@ test "TargetSpec covers all 20 distinct targets with zero-alloc projections and 
     assert wasi.profile().errno == .WasiWeakLocation
     assert free.profile().errno_fn_name() == "__errno_location"
     assert wasi.profile().errno_fn_name() == "__errno_location"
+}
+
+test "ARMv7 Linux accepts only hard-float glibc and uses ILP32" {
+    let p = target_profile(.Armv7Linux)
+    assert p.arch.llvm_name() == "armv7"
+    assert p.c_abi == .Aapcs32 && c_abi_ptr(p.c_abi) == .B32
+    assert !p.is_wasm() && !p.is_freestanding()
+    assert p.c_narrow_int_ext == .SignZeroExt && p.c_bool_ext == .ZeroExt
+    for k in [CTargetIntKind.Long, .Size, .Nfds, .Off] {
+        assert c_target_int_bits(p.target, k) == 32
+    }
+    assert target_from_name_or_triple("armv7-linux-gnueabihf") == .Some(.Armv7Linux)
+    for bad in ["armv7-linux-gnueabi", "armv7-linux-gnu", "armv7-linux-musleabihf", "armv7-unknown-linux-android28", "armv6-linux-gnueabihf"] {
+        assert target_from_name_or_triple(bad) is .None
+    }
 }

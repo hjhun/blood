@@ -44,7 +44,12 @@ priv fn target_uses_mmap_arena(target: LlvmTarget) -> bool {
 /// IR statements freeing a non-null per-thread arena block `ptr_reg` on `target`.
 pub fn arena_block_free_ir(ptr_reg: str, target: LlvmTarget) -> str {
     if target_uses_mmap_arena(target) {
-        "  %abf_raw = getelementptr inbounds i8, ptr ${ptr_reg}, i64 -${ARENA_MMAP_HDR_BYTES}\n  %abf_tot = load i64, ptr %abf_raw, align 8\n  %abf_raw_i = ptrtoint ptr %abf_raw to i64\n  %abf_um = call i32 @munmap(i64 %abf_raw_i, i64 %abf_tot)\n"
+        let unmap = if target is .Armv7Linux {
+            "  %abf_len = trunc i64 %abf_tot to i32\n  %abf_um = call i32 @munmap(ptr %abf_raw, i32 %abf_len)\n"
+        } else {
+            "  %abf_raw_i = ptrtoint ptr %abf_raw to i64\n  %abf_um = call i32 @munmap(i64 %abf_raw_i, i64 %abf_tot)\n"
+        }
+        "  %abf_raw = getelementptr inbounds i8, ptr ${ptr_reg}, i64 -${ARENA_MMAP_HDR_BYTES}\n  %abf_tot = load i64, ptr %abf_raw, align 8\n${unmap}"
     } else {
         let free_fn: str = if target_is_windows(target) { "@_aligned_free" } else { "@free" }
         "  call void ${free_fn}(ptr ${ptr_reg})\n"

@@ -423,6 +423,7 @@ pub fn target_setjmp_abi(t: LlvmTarget) -> TargetSetjmpAbi {
         // Exhaustive over `LlvmTarget` so a new target cannot silently inherit 256 B.
         LlvmTarget.Aarch64Linux
         | LlvmTarget.X86_64Linux
+        | LlvmTarget.Armv7Linux
         | LlvmTarget.Aarch64Android
         | LlvmTarget.Aarch64MacOs
         | LlvmTarget.X86_64MacOs
@@ -438,7 +439,7 @@ pub fn target_setjmp_abi(t: LlvmTarget) -> TargetSetjmpAbi {
         | LlvmTarget.Wasm32Unknown
         | LlvmTarget.Wasm32Wasi => {
             let nonlazy = target_uses_nonlazybind(t)
-            let jmp_buf_bytes: u64 = if t is LlvmTarget.Aarch64Linux { 320 } else { 256 }
+            let jmp_buf_bytes: u64 = match t { .Armv7Linux => 392, .Aarch64Linux => 320, _ => 256 }
             TargetSetjmpAbi {
                 setjmp_sym: "_setjmp",
                 longjmp_sym: "_longjmp",

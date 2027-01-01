@@ -537,6 +537,15 @@ pub fn push_runtime_op(mut out: str, mut fe: FnEmitter, c: FnCtx, m: BirModule, 
                 }
             } else {
                 push_c_decls(mut fe.traps.sites, ["syscall"], c.target)
+                if c.target is .Armv7Linux {
+                    let (op, val) = match park_op {
+                        .Wait => ("128", reg_ssa(fe, expected ?? fail BodyGap { reason: "park wait missing expected" }))
+                        .WakeOne => ("129", "1")
+                        .WakeAll => ("129", "2147483647")
+                    }
+                    emit_ir3(mut out, fe, "  %pkp_~n = inttoptr i64 ~0 to ptr\n  %pkr_~n = call i32 (i32, ...) @syscall(i32 240, ptr %pkp_~n, i32 ~1, i32 ~2, ptr null, ptr null, i32 0)\n", n, a, op, val)
+                    return
+                }
                 let nr = if c.target is LlvmTarget.Aarch64Linux | LlvmTarget.Aarch64Android { "98" } else { "202" }
                 match park_op {
                     ParkOp.Wait => {
@@ -682,7 +691,7 @@ priv fn volatile_width_ok(arch: TargetArch, w: AtomWidth) -> bool {
     match w {
         .U8 | .U16 | .U32 => true
         .U64 => match arch {
-            .Aarch64 | .X86_64 | .Wasm32 => true
+            .Aarch64 | .X86_64 | .Armv7 | .Wasm32 => true
         }
     }
 }

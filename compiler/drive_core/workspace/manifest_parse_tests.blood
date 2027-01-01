@@ -707,7 +707,7 @@ test "Ffi.links decodes all selectors, matches targets, and enforces strict flag
     }
     all_targets.push(LINUX_X64_MUSL)
     all_targets.push(LINUX_ARM64_MUSL)
-    assert all_targets.len() == 20
+    assert all_targets.len() == 21
     let apple_os_kinds = Set.new<compiler.TargetOsKind>()
     for t in all_targets {
         let name = native_archive_target_name(t)
