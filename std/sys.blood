@@ -20,7 +20,7 @@ pub shareable service std.sys.Clock default std.sys.Clock.Live {
 }
 
 /// `struct tm` as `localtime_r` fills it, kept as words: nine `int`s, then `tm_gmtoff` at byte
-/// 40 (word 5) and `tm_zone` at byte 48 on arm64 macOS and x86_64 Linux alike.
+/// 40 and `tm_zone` at 48 on LP64. On armhf the offsets are 36 and 40.
 @derive(Copy)
 @repr(C)
 pub struct std.sys.CTm {
@@ -104,7 +104,12 @@ pub layer std.sys.Clock.Live: std.sys.Clock {
             if ok == 0 {
                 fail std.sys.io(std.sys.IoKind.Invalid, "")
             } else {
-                tm.words[5]
+                if std.os.linux() && std.mem.size_of<Box<u8>>() == 4 {
+                    // On armhf tm_gmtoff is a signed long at byte 36, immediately before tm_zone.
+                    tm.words[4] >> 32
+                } else {
+                    tm.words[5]
+                }
             }
         }
     }

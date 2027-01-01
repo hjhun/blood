@@ -29,7 +29,7 @@
 /// On non-Linux hosts, setup helpers return [[std.os.KtlsOutcome.Unsupported]] while
 /// [[std.os.ktls_recv]] and [[std.os.ktls_send_record]] fail with `ENOTSUP`.
 ///
-/// ABI note: layouts match `<linux/tls.h>` on little-endian 64-bit Linux (`x86_64`, `aarch64`).
+/// ABI note: layouts match `<linux/tls.h>` on little-endian Linux (armhf, x86_64 and aarch64).
 namespace std.os
 
 @derive(Copy)
@@ -39,8 +39,8 @@ priv struct KtlsIov1 {
     len: u64,
 }
 
-/// 64-byte, 8-byte-aligned ancillary control buffer for `recvmsg`/`sendmsg` (`CMSG_SPACE(1) == 24`
-/// on 64-bit Linux).
+/// 64-byte, 8-byte-aligned ancillary control buffer for `recvmsg`/`sendmsg` with space for
+/// `CMSG_SPACE(1)` (16 bytes on armhf, 24 bytes on LP64).
 @derive(Copy)
 @align(8)
 @repr(C)
@@ -53,6 +53,7 @@ priv shareable extern service KtlsSys {
     fn setsockopt(
         fd: i32, level: i32, optname: i32, @ptr optval: [u8], optlen: u32,
     ) -> i32 fails { std.os.Errno } = "setsockopt"
+    fn recvmsg32(fd: i32, mut msg: NetMsg32, flags: i32) -> i64 fails { std.os.Errno } = "recvmsg"
     fn recvmsg(fd: i32, mut msg: NetMsgHdr2, flags: i32) -> i64 fails { std.os.Errno } = "recvmsg"
 }
 
@@ -78,9 +79,6 @@ pub const std.os.KTLS_GET_RECORD_TYPE: i32 = 2i32;
 
 /// Linux `MSG_CTRUNC` (`<sys/socket.h>`): ancillary control data was truncated on `recvmsg`.
 priv const KTLS_MSG_CTRUNC: i32 = 0x08i32;
-priv const KTLS_CMSG_HDR_LEN: u64 = 16u64;
-priv const KTLS_CMSG_LEN_U8: u64 = 17u64;
-priv const KTLS_CMSG_SPACE_U8: u64 = 24u64;
 
 /// TLS record content types (RFC 8446 §5.1).
 /// Note: in TLS 1.3, `change_cipher_spec` (`20`) is only used for plaintext middlebox
@@ -321,20 +319,25 @@ pub fn std.os.ktls_enable(
     }
 }
 
-/// Scans `buf[0..controllen]` (64-bit Linux little-endian `cmsghdr` sequence) for the first
+/// Scans `buf[0..controllen]` (Linux little-endian `cmsghdr` sequence) for the first
 /// `SOL_TLS` / [[std.os.KTLS_GET_RECORD_TYPE]] byte.
 pub fn std.os.ktls_parse_record_type_cmsg(buf: [u8], controllen: u64) -> Option<u8> {
+    parse_record_type_cmsg(buf, controllen, std.mem.size_of<Box<u8>>())
+}
+
+priv fn parse_record_type_cmsg(buf: [u8], controllen: u64, word: u64) -> Option<u8> {
+    let header = word + 8
     let lim: u64 = if controllen < buf.len() { controllen } else { buf.len() }
     let off: u64 = 0u64
-    while off + KTLS_CMSG_HDR_LEN <= lim {
-        let clen: u64 = std.bytes.load_u64_le(buf, off)
-        if clen < KTLS_CMSG_HDR_LEN || clen > lim - off { break }
-        let level: i32 = std.bytes.load_u32_le(buf, off + 8u64).to_i32()
-        let ctype: i32 = std.bytes.load_u32_le(buf, off + 12u64).to_i32()
-        if level == KTLS_SOL_TLS && ctype == std.os.KTLS_GET_RECORD_TYPE && clen >= KTLS_CMSG_LEN_U8 {
-            return .Some(buf[off + KTLS_CMSG_HDR_LEN])
+    while off + header <= lim {
+        let clen = if word == 4 { std.bytes.load_u32_le(buf, off).to_u64() } else { std.bytes.load_u64_le(buf, off) }
+        if clen < header || clen > lim - off { break }
+        let level: i32 = std.bytes.load_u32_le(buf, off + word).to_i32()
+        let ctype: i32 = std.bytes.load_u32_le(buf, off + word + 4).to_i32()
+        if level == KTLS_SOL_TLS && ctype == std.os.KTLS_GET_RECORD_TYPE && clen > header {
+            return .Some(buf[off + header])
         }
-        let step: u64 = (clen + 7u64) & 0xffff_ffff_ffff_fff8u64
+        let step: u64 = (clen + word - 1) & ~(word - 1)
         if step == 0u64 || step > lim - off { break }
         off += step
     }
@@ -374,7 +377,16 @@ pub fn std.os.ktls_recv(
         flags: 0i32,
         pad1: 0i32,
     }
-    let n: i64 = provide { KtlsSys } { KtlsSys.recvmsg(raw, mut msg, flags)? }
+    let n: i64 = if std.mem.size_of<Box<u8>>() == 4 {
+        let pair = NetIov32 { a_base: iov.base.to_u32(), a_len: iov.len.to_u32(), b_base: 0, b_len: 0 }
+        let native = net_msg32(net_iov32_addr(pair), 1, msg.control, 64)
+        let got = provide { KtlsSys } { KtlsSys.recvmsg32(raw, mut native, flags)? }
+        msg.flags = native.flags
+        msg.controllen = native.controllen.to_u64()
+        got
+    } else {
+        provide { KtlsSys } { KtlsSys.recvmsg(raw, mut msg, flags)? }
+    }
     let got: u64 = if n <= 0i64 { 0u64 } else { n.to_u64() }
     let rtype: Option<u8> = if msg.controllen > 0u64 {
         std.os.ktls_parse_record_type_cmsg(cmsg.bytes, msg.controllen)
@@ -410,21 +422,13 @@ pub fn std.os.ktls_send_record(
         len: bytes.len(),
     }
     let cmsg: KtlsCmsgBuf = KtlsCmsgBuf { bytes: [0u8; 64] }
-    std.bytes.store_u64_le_slice(mut cmsg.bytes, 0u64, KTLS_CMSG_LEN_U8)
-    std.bytes.store_u32_le_slice(mut cmsg.bytes, 8u64, KTLS_SOL_TLS.to_u32())
-    std.bytes.store_u32_le_slice(mut cmsg.bytes, 12u64, std.os.KTLS_SET_RECORD_TYPE.to_u32())
-    cmsg.bytes[16] = record_type
-    let msg: NetMsgHdr2 = NetMsgHdr2 {
-        name: 0u64,
-        namelen: 0u32,
-        pad0: 0u32,
-        iov: ktls_iov_addr(iov),
-        iovlen: 1u64,
-        control: ktls_cmsg_addr(cmsg),
-        controllen: KTLS_CMSG_SPACE_U8,
-        flags: 0i32,
-        pad1: 0i32,
-    }
-    let n: i64 = provide { NetVecSys } { NetVecSys.sendmsg(raw, msg, flags | std.os.MSG_NOSIGNAL)? }
+    let word = std.mem.size_of<Box<u8>>()
+    let header = word + 8
+    std.bytes.store_u32_le_slice(mut cmsg.bytes, 0, (header + 1).to_u32())
+    std.bytes.store_u32_le_slice(mut cmsg.bytes, word, KTLS_SOL_TLS.to_u32())
+    std.bytes.store_u32_le_slice(mut cmsg.bytes, word + 4, std.os.KTLS_SET_RECORD_TYPE.to_u32())
+    cmsg.bytes[header] = record_type
+    let pair = NetIov2 { a_base: iov.base, a_len: iov.len, b_base: 0, b_len: 0 }
+    let n = linux_send_iov(raw, pair, 1, ktls_cmsg_addr(cmsg), header + word, flags | std.os.MSG_NOSIGNAL)?
     if n <= 0i64 { 0u64 } else { n.to_u64() }
 }

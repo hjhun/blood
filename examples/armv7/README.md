@@ -76,10 +76,14 @@ field offsets even when the system call succeeds.
   touch -d '@1700000000.123456789' fixture
   BLOOD_RT_SCRUB=1 BLOOD_RT_NOCACHE=1 timeout 20s qemu-arm -cpu cortex-a7 \
     -L "$ARM_ROOT/usr/arm-linux-gnueabihf" "$work/armabi-demo"
+  TZ=EST5 BLOOD_RT_SCRUB=1 BLOOD_RT_NOCACHE=1 timeout 20s qemu-arm -cpu cortex-a7 \
+    -L "$ARM_ROOT/usr/arm-linux-gnueabihf" "$work/armabi-demo" records
 )
 ```
 
 Expect `armabi ok` after the flag, atomic operation and metadata checks.
+The records mode checks the UTC offset and two-buffer sendmsg and recvmsg
+on a local socket pair. It does not require kernel TLS offload.
 
 ## Threads and loopback networking
 

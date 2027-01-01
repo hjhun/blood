@@ -1,6 +1,14 @@
 namespace armabi
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Env, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    let args = std.os.args()
+    if args.len() == 1 && args[0] == "records" {
+        let offset = std.sys.Clock.zone_offset(std.time.Timestamp { ns: 0 })?
+        if offset != -18000 || !message_records()? { return 1 }
+        std.sys.Stdio.write_out("records ok\n")?
+        return 0
+    }
+    if args.len() != 0 { return 2 }
     let arch = std.os.host_cpu()
     if !(arch is .Armv7) || std.os.host_arch_raw() != .Some(.Armv7) { return 1 }
     let nofollow = std.os.o_nofollow()
@@ -30,4 +38,22 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { std
     if sx.ino != std.sys.Fs.stat(".")?.inode { return 1 }
     std.sys.Stdio.write_out("armabi ok\n")?
     0
+}
+
+/// Exercise the recvmsg wrapper with no ancillary data. No TLS offload is needed.
+priv fn message_records() -> bool needs { std.os.Libc } fails { std.os.Errno } {
+    let (tx, rx) = std.os.unix_pair()?
+    defer std.os.close_quiet(move tx)
+    defer std.os.close_quiet(move rx)
+    let n = std.os.send_vectored2(tx.borrow(), b"hello", b"world")?
+    if n != 10 { return false }
+    std.os.shutdown_write(tx)?
+    let bytes: [u8; 10] = [0; 10]
+    let used = 0u64
+    while used < 10 {
+        let r = std.os.ktls_recv(rx.borrow(), mut bytes[used..10], 0)?
+        if r.bytes == 0 || r.cmsg_truncated || r.record_type is .Some { return false }
+        used += r.bytes
+    }
+    std.bytes.eq(bytes, b"helloworld")
 }

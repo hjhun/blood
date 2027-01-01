@@ -36,3 +36,9 @@ Before the change a six-byte fixture appeared to contain 34,359,742,464 bytes an
 The runtime now distinguishes Armv7 in CpuArch. A 32-bit Linux process takes the ARM EABI path before reading host metadata. Raw Linux syscall wrappers use kernel integer widths and target-sized pointer words. The compiler selects the glibc time64 and large-file symbols and narrows native sizes, pointers and signed results at the C call boundary.
 
 Open checks include vectored I/O and message headers, signal and process records, file mappings with large offsets, dynamic loading and any remaining 64-bit assumptions. The syscall inventory records the expected interface, not a claim that every kernel facility is available in QEMU.
+
+### Unit 1B — local time and socket messages
+
+The armhf libc probe measured 8 bytes per iovec, 28 per msghdr and 12 per cmsghdr. Before the fix, sending two buffers over loopback returned zero for ten input bytes. After packing native pointer and size fields, the peer received the exact ten bytes. The records mode also checks sendmsg and recvmsg together using a Unix socket pair. Both QEMU 5.2 and 8.2 returned ten bytes in each direction of the syscall trace. This covers the message layout. It does not establish kernel TLS offload support.
+
+With TZ=EST5, reading a 64-bit word at byte 40 of struct tm returned a zone pointer (4678640 in one run). Reading the signed 32-bit field at byte 36 returned the expected -18000 seconds. The records mode checks this with a fixed Unix timestamp.
