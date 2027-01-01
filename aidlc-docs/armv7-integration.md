@@ -144,3 +144,20 @@ ratchet returned zero but explicitly refused the base due to the same TRE
 error. Its 1,098 shadow findings against an empty report cannot measure
 the change. For a controlled comparison use review/armv7-base, which
 differs from 9c9ea7bb by the one test argument.
+
+## Phase 11 — native dependencies
+
+Keep the published fork archive and SHA-256 unchanged on feat/linux-armv7.
+The upstream review core retains the original tls.awslc manifest. The
+additional archive, web examples, documentation and CI step belong in a
+separate optional commit. An upstream archive would need its own publisher,
+URL, digest, ABI inspection and end-to-end tests before inclusion.
+
+Tested the [source option](../pkg/tls/awslc/armv7.md#use-a-local-build-without-the-release)
+in a fresh workspace with a fresh cache, BLOOD_OFFLINE=1 and no archive
+entries. Used the prefixed Phase 7 AWS-LC libraries. The linked executable
+imported symbols through GLIBC_2.34. QEMU Cortex-A7 with glibc 2.34
+resolved A and AAAA records, received 577 bytes with HTTP 200 and rejected
+an empty trust store. The pinned client imports GLIBC_2.38. Both tests
+use the Blood AWS-LC backend. The local route leaves the published package
+and normal verification path intact.

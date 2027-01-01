@@ -85,3 +85,57 @@ Rebuilding with different host tools can change the hash. Keep the manifest
 pin tied to the published bytes. Before distributing a new archive, inspect
 the defined symbols, check the licenses and run both client probes using a
 fresh package cache.
+
+## Use a local build without the release
+
+The published build 1 HTTPS probe imports GLIBC_2.38. For older devices
+build the libraries with a compatible armhf sysroot. The compatibility
+probe used Debian glibc 2.36 headers and libraries in the cross sysroot,
+and imported symbols through GLIBC_2.34. Inspect the **final executable**
+and run it against the deployment libc. Rebuilding only the Blood sources
+cannot lower the libc requirements of an existing archive.
+
+Complete the source recipe through the prefixed library checks. Export
+AWS_PREFIX as the absolute path to its install directory. Prepare the
+[external probe workspace](../../../examples/armv7/README.md#external-dns-and-https)
+through creation of workspace.blood. Run the following in a subshell in
+that fresh webtest copy, with ARM_ROOT pointing at the cross sysroot.
+It removes all native archive entries **only in the disposable copy**.
+The checked-in package, published archive and shared cache stay unchanged.
+
+```bash
+(
+set -e
+: "${AWS_PREFIX:?set the absolute install directory from the source build}"
+: "${ARM_ROOT:?set the cross sysroot}"
+test -f "$AWS_PREFIX/include/openssl/ssl.h"
+for lib in ssl crypto; do test -s "$AWS_PREFIX/lib/libanomaly_awslc_$lib.a"; done
+test -f ./workspace.blood
+test ! -e .git
+test ! -d compiler
+test -x ../blood-new
+manifest=pkg/tls/awslc/package.blood
+grep -q '^        archives: \[$' "$manifest"
+sed '/^        archives: \[$/,/^        \]$/d' "$manifest" > "$manifest.local"
+grep -q 'libs: \["anomaly_awslc_ssl", "anomaly_awslc_crypto"\]' "$manifest.local"
+mv "$manifest.local" "$manifest"
+cat > ./local-clang <<'EOF'
+#!/bin/sh
+exec clang-18 --target=armv7-unknown-linux-gnueabihf --sysroot="$ARM_ROOT" \
+  --gcc-toolchain="$ARM_ROOT/usr" -fuse-ld=lld \
+  -I"$AWS_PREFIX/include" -L"$AWS_PREFIX/lib" "$@"
+EOF
+chmod +x ./local-clang
+export AWS_PREFIX ARM_ROOT BLOOD_OFFLINE=1 BLOOD_CC="$PWD/local-clang"
+XDG_CACHE_HOME=$(mktemp -d)
+export XDG_CACHE_HOME
+echo "Temporary build cache $XDG_CACHE_HOME"
+../blood-new build armhttps.main --target linux-armv7 -o ./armhttps-demo
+readelf --version-info ./armhttps-demo | grep -oE 'GLIBC_[0-9.]+' | sort -Vu
+)
+```
+
+Run the same dns, https and untrusted modes with the resulting binary.
+Keep the generated cache outside the workspace. Use a fresh copy and
+cache after changing the C libraries. This route requires the AWS-LC
+sources and build tools upfront. The Blood build runs offline.

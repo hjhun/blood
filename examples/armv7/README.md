@@ -172,6 +172,8 @@ a working resolver, outbound HTTPS access, an accurate clock and a system
 CA bundle. The examples opt into native FFI and use `tls.awslc.Live`. The first
 build downloads the [fork armhf archive](../../pkg/tls/awslc/armv7.md) and
 verifies its SHA-256 pin. Subsequent builds can reuse the cached archive.
+The pinned client requires glibc 2.38. For older systems see the
+[local build](../../pkg/tls/awslc/armv7.md#use-a-local-build-without-the-release).
 
 Run from the temporary workspace above. Keep the packages in a separate
 workspace so the offline examples stay independent of HTTP and TLS.
