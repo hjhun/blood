@@ -1243,7 +1243,7 @@ test "ARMv7 ELF32 link checks declared libraries and rejects truncated section t
     obj.push(0u8)
     let disk = mem_files()
     let plan = LinkPlan { objects: ["arm.o"], out_path: "app", target: LINUX_ARMV7 }
-    disk_replace(mut disk, "arm.o", obj.clone())?
+    disk_replace(mut disk, "arm.o", obj)?
     assert deplib_reject_err(plan, LinkInputs {}, mut disk).contains("undeclared ELF .deplibs")
     assert deplib_reject_err(plan, LinkInputs { libs: ["m"] }, mut disk) == ""
     assert binfmt.arm_object_sections(obj.view_of()[0..131]) is .None
