@@ -131,3 +131,9 @@ Local rehearsal started from a clean source archive and an empty compiler cache.
 * Include the migration for the new std.os.CpuArch.Armv7 case and a Breaking line in the proposed change description. Review the shared compiler borrow change and the POSIX layout and syscall changes independently.
 * Retain the explicit experimental status. Collect an armhf device run, external IPv6 results and official TLS provider support before claiming those capabilities. Verify hosted CI and rerun the upstream gates on the proposed base.
 * Keep upstream submission and merging subject to owner approval.
+
+## Follow-up — AWS-LC client integration
+
+The Phase 3B archive gap is resolved for this fork. The [armhf archive](../pkg/tls/awslc/armv7.md) uses the upstream AWS-LC v5.19.0 commit and the Anomaly symbol prefix. The binary is published by hjhun/blood. It is scoped to tls.awslc, without the Argon2 dependency of crypto.awslc. Existing platforms retain their original pins. Both ARM HTTP examples now require tls.awslc.Sys and tls.awslc.Live explicitly.
+
+A fresh package cache downloaded and verified the published SHA-256 pin. The ordinary Clang wrapper built armhttps, then an offline build reused the cache for armhttp. The HTTPS executable's only dynamic dependency was libc.so.6. Under QEMU user 8.2, Cortex-A7, A9 and A15 resolved A and AAAA records for example.com, fetched HTTP 200 and 577 bytes with the expected page text, and rejected an empty trust store with UnknownCa. On Cortex-A7 the independent loopback server verified two HTTP/2 responses over TLS 1.3. The mismatched address and expired leaf produced NameMismatch and Expired. Physical boards, external IPv6 transport and the AWS-LC server role remain unverified.

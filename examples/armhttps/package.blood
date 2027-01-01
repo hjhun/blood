@@ -4,5 +4,6 @@ Package {
     deps: [
         Dep { name: "http", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "tls", caps: [.Fs] }
+        Dep { name: "tls.awslc", allow_ffi: true, caps: [.Fs, .Random] }
     ]
 }

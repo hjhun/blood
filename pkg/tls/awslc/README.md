@@ -11,6 +11,7 @@ memory-BIO shim (`tls_shim.c`).
   [`anomalyco/awslc`](https://github.com/anomalyco/awslc) (`v5.19.0-1`). Statically links
   symbol-prefixed `libanomaly_awslc_ssl` and `libanomaly_awslc_crypto` (no system OpenSSL, no
   dynamic `libssl`/`libcrypto`, and shares the exact same cache entry as `crypto.awslc`).
+- **Linux armhf** uses a [separate fork archive](armv7.md) built from the same AWS-LC source revision for `linux-armv7`. This archive covers TLS only.
 
 ## Usage
 

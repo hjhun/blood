@@ -66,3 +66,14 @@ jobs:
           for mode in threads timeout pool stress dns tcp tcp6 udp udp6 parallel clients; do
             run_arm "$WORK/armcheck-demo" "$mode"
           done
+      - name: Cross-link the pinned AWS-LC client probes
+        if: matrix.cpu == 'cortex-a7'
+        run: |
+          mkdir -p "$WORK/web/pkg"
+          cp -R std examples/{armhttp,armhttps} "$WORK/web/"
+          cp -R pkg/{verify,schedule,html,tls,http} "$WORK/web/pkg/"
+          cd "$WORK/web"
+          echo 'Workspace { members: ["std", "pkg/verify", "pkg/schedule", "pkg/html", "pkg/tls", "pkg/tls/io", "pkg/http", "armhttp", "armhttps", "pkg/tls/awslc"] }' > workspace.blood
+          export BLOOD_CC="$WORK/armhf-clang"
+          "$RUNNER_TEMP/blood-new" build armhttps.main --target linux-armv7 -o ./armhttps-demo
+          BLOOD_OFFLINE=1 "$RUNNER_TEMP/blood-new" build armhttp.main --target linux-armv7 -o ./armhttp-demo

@@ -1,4 +1,4 @@
-/// Opt-in public network smoke test. Blood's TLS backend is unaudited and for testing only.
+/// ARMv7 HTTPS using the AWS-LC provider and system trust roots.
 namespace armhttps
 
 priv fn request(empty_roots: bool) -> u8 needs { http.Client, std.sys.Stdio } fails { std.sys.IoError } {
@@ -30,10 +30,10 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Dns } fails { st
             for addr in addrs { std.sys.Stdio.write_out("example.com $addr\n")? }
             0u8
         }
-        "https" => provide { tls.Unaudited, http.Client.Host } { request(false)? }
+        "https" => provide { tls.awslc.Sys, tls.awslc.Live, http.Client.Host } { request(false)? }
         "untrusted" => provide {
             std.sys.Net.Live, std.sys.Clock.Live, std.sys.Poll.Live, std.sys.Random.Live,
-            std.tasks.PoolTasks, http.DnsLookup, std.sys.TlsRoots.Empty, tls.Unaudited, http.Client.Live
+            std.tasks.PoolTasks, http.DnsLookup, std.sys.TlsRoots.Empty, tls.awslc.Sys, tls.awslc.Live, http.Client.Live
         } { request(true)? }
         _ => 2u8
     }

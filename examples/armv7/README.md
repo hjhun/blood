@@ -161,8 +161,9 @@ On a device, run the same cases directly, for example
 
 The [opt-in checks](../armhttps/main.blood) contact `example.com`. They need
 a working resolver, outbound HTTPS access, an accurate clock and a system
-CA bundle. They use Blood's **unaudited TLS 1.3 test backend**. Do not use
-this example in production.
+CA bundle. The examples opt into native FFI and use `tls.awslc.Live`. The first
+build downloads the [fork armhf archive](../../pkg/tls/awslc/armv7.md) and
+verifies its SHA-256 pin. Subsequent builds can reuse the cached archive.
 
 Run from the temporary workspace above. Keep the packages in a separate
 workspace so the offline examples stay independent of HTTP and TLS.
@@ -174,7 +175,7 @@ for pkg in verify schedule html tls http; do
   cp -R "$repo/pkg/$pkg" "$work/webtest/pkg/"
 done
 cd "$work/webtest"
-echo 'Workspace { members: ["std", "pkg/verify", "pkg/schedule", "pkg/html", "pkg/tls", "pkg/tls/io", "pkg/http", "armhttps"] }' > workspace.blood
+echo 'Workspace { members: ["std", "pkg/verify", "pkg/schedule", "pkg/html", "pkg/tls", "pkg/tls/io", "pkg/tls/awslc", "pkg/http", "armhttps"] }' > workspace.blood
 ../blood-new build armhttps.main --target linux-armv7 -o ./armhttps-demo
 for mode in dns https untrusted; do
   BLOOD_THREADS=4 timeout 40s qemu-arm -cpu cortex-a7 \
@@ -220,14 +221,15 @@ epoll_pwait2, constrained RAM and Cortex-A7, A9 and A15 coverage.
 | Concurrency | Threads, channel handoff, mutexes, worker pool and timeouts | Bounded stress with four workers. |
 | Sockets | Concurrent IPv4 and IPv6 TCP and UDP loopback, epoll_wait and epoll_pwait2 | Direct epoll_pwait2 tested in Linux guests only. |
 | External network | A and AAAA records, IPv4 HTTPS, rejection of an empty trust store | No external IPv6 route during testing. |
-| Web protocols | Local HTTP/1.1, HTTP/2, WebSocket, TLS 1.3, certificate expiry and address mismatch | Experimental tls.Unaudited. Official AWS-LC armhf archive unavailable. |
+| Web protocols | Local HTTP/1.1, HTTP/2, WebSocket, TLS 1.3, certificate expiry and address mismatch | tls.awslc.Live with a fork build of AWS-LC 5.19.0. Client probes only. |
 | CPU and RAM | Two virtual cores each of Cortex-A7, A9 and A15, each at 256, 512 and 1024 MiB | [Guest measurements](../../aidlc-docs/armv7-stabilization.md#phase-4--constrained-guests). Physical devices unverified. |
 
 The [Actions workflow](../../.github/workflows/armv7.yml) runs on pushes to
 feat/linux-armv7. It uses the pinned bootstrap compiler and Ubuntu 24.04.
 It builds the five core examples, then runs the argument, ABI, filesystem,
 thread and socket checks under qemu-arm for each CPU. It only builds the
-process probe. Run the [guest matrix](system.md) separately for process and
+process probe. The A7 job also links both AWS-LC probes, reusing the
+verified archive offline for the second build. Run the [guest matrix](system.md) separately for process and
 kernel coverage. The external HTTPS and local protocol tests are opt-in.
 
 Use a clean checkout for the initial stage-only load. In an already loaded

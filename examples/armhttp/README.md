@@ -9,7 +9,7 @@ for each run. The local checks require OpenSSL 3, Node.js and the ws package
 ```sh
 cd "$work/webtest"
 cp -R "$repo/examples/armhttp" .
-echo 'Workspace { members: ["std", "pkg/verify", "pkg/schedule", "pkg/html", "pkg/tls", "pkg/tls/io", "pkg/http", "armhttps", "armhttp"] }' > workspace.blood
+echo 'Workspace { members: ["std", "pkg/verify", "pkg/schedule", "pkg/html", "pkg/tls", "pkg/tls/io", "pkg/tls/awslc", "pkg/http", "armhttps", "armhttp"] }' > workspace.blood
 ../blood-new build armhttp.main --target linux-armv7 -o ./http3
 ```
 
@@ -84,5 +84,4 @@ NODE
 ```
 
 This exercises HTTP/1.1, cleartext HTTP/2, WebSocket echo and HTTP/2 over
-TLS 1.3. The example opts into tls.Unaudited for interoperability testing.
-The official tls.awslc package still needs a native linux-armv7 archive.
+TLS 1.3. The client uses tls.awslc.Live with the [armhf build of AWS-LC](../../pkg/tls/awslc/armv7.md).
