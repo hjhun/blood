@@ -377,7 +377,9 @@ priv fn sg_foreign_reads_changes(
                         else { Option<blood.TyId>.None }
                     let .Some(elem) = elem_opt else { fail sg_gap(n, blood.Feature.Region) }
                     if sg_cstr_only_ref(domains, elem) { slice_cstr = true }
-                    else if !sg_bits(domains, elem) || sg_holds_ref(domains, elem) { fail sg_gap(n, blood.Feature.Region) }
+                    else if (!sg_bits(domains, elem) || sg_holds_ref(domains, elem)) && (is_ptr || !sg_iovec_elem(g, elem)) {
+                        fail sg_gap(n, blood.Feature.Region)
+                    }
                 }
                 if !callable && sg_has_str(domains, aty) { has_cstr = true }
             }
@@ -451,6 +453,12 @@ priv fn sg_linear_handle(g: blood.cfg.Cfg, env: blood.Sigs, ty: blood.TyId, allo
 priv fn sg_cstr_only_ref(domains: BodyDomains, ty: blood.TyId) -> bool {
     let i = blood.Ordinal.index(ty)
     i < domains.type_own.len() && domains.type_own[i].cstr_only_ref
+}
+
+/// The extern IoVecs parameter borrows the entire [[u8]] for the call.
+priv fn sg_iovec_elem(g: blood.cfg.Cfg, ty: blood.TyId) -> bool {
+    let .Some(.Slice { elem }) = g.type_node(ty) else { return false }
+    g.type_node(elem) is .Some(.Int { signed: false, bits: 8u8 })
 }
 
 /// Element type of `[T]` (or `view [T]`), if `ty` has that shape.

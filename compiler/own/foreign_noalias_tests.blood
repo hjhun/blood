@@ -21,3 +21,8 @@ test "foreign noalias: disjoint byte and text arguments cross" {
     assert noalias_verdict("fn ok(mut a: [u8], b: [u8]) needs { C } { C.copy_bytes(mut a, b) }", ".ok")? == "accepted"
     assert noalias_verdict("fn ok(mut a: [u8], s: str) needs { C } { C.put_text(mut a, s) }", ".ok")? == "accepted"
 }
+
+test "foreign iovecs borrow the byte slices for the call" {
+    let source = "namespace p;\nextern service V { fn send(parts: [[u8]]) -> i32 = \"send_parts\"; }\nfn ok(parts: [[u8]]) -> i32 needs { V } { V.send(parts) }"
+    assert compile_probe(source, ".ok")?.verdict == "accepted"
+}

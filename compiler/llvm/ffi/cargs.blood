@@ -382,6 +382,23 @@ priv fn c_arg_slice_ptr(mut out: str, mut fe: FnEmitter, c: FnCtx, m: BirModule,
     c_operand(mut s, "ptr", c_lent_arg(m, memo.abi, writable, inner), spp)
 }
 
+/// A Blood byte slice is {ptr, i64} even on armhf. Copy just the headers into
+/// {ptr, i32} records. The source array fits the 32-bit address space, so
+/// the half-sized staging allocation fits too. Free after errno is captured.
+priv fn c_armhf_iovecs(mut out: str, mut fe: FnEmitter, mut s: CSite, n: u64, p: str) -> str {
+    emit_ir0(mut out, fe, "  %ivempty_~n = icmp eq i32 %ciov_cnt_~n, 0\n  br i1 %ivempty_~n, label %ivzero_~n, label %ivalloc_~n\nivzero_~:  br label %ivend_~n\nivalloc_~:", n)
+    emit_ir0(mut out, fe, "  %ivsz_~n = shl i32 %ciov_cnt_~n, 3\n  %ivbuf_~n = call noalias ptr @malloc(i32 %ivsz_~n)\n  %ivnull_~n = icmp eq ptr %ivbuf_~n, null\n  br i1 %ivnull_~n, label %ivoom_~n, label %ivloop_~n\nivoom_~:", n)
+    inst_trap(mut out, mut fe, "arena_out_of_memory")
+    emit_ir0(mut out, fe, "ivloop_~:  %ivi_~n = phi i32 [ 0, %ivalloc_~n ], [ %ivnext_~n, %ivloop_~n ]\n", n)
+    emit_ir1(mut out, fe, "  %ivsrc_~n = getelementptr { ptr, i64 }, ptr ~0, i32 %ivi_~n\n  %ivlp_~n = getelementptr { ptr, i64 }, ptr %ivsrc_~n, i32 0, i32 1\n", n, p)
+    emit_ir0(mut out, fe, "  %ivp_~n = load ptr, ptr %ivsrc_~n, align 4\n  %ivl_~n = load i64, ptr %ivlp_~n, align 8\n  %ivlen_~n = trunc i64 %ivl_~n to i32\n", n)
+    emit_ir0(mut out, fe, "  %ivdst_~n = getelementptr { ptr, i32 }, ptr %ivbuf_~n, i32 %ivi_~n\n  %ivdl_~n = getelementptr { ptr, i32 }, ptr %ivdst_~n, i32 0, i32 1\n", n)
+    emit_ir0(mut out, fe, "  store ptr %ivp_~n, ptr %ivdst_~n, align 4\n  store i32 %ivlen_~n, ptr %ivdl_~n, align 4\n  %ivnext_~n = add i32 %ivi_~n, 1\n  %ivdone_~n = icmp eq i32 %ivnext_~n, %ciov_cnt_~n\n", n)
+    emit_ir0(mut out, fe, "  br i1 %ivdone_~n, label %ivend_~n, label %ivloop_~n\nivend_~:  %ivptr_~n = phi ptr [ null, %ivzero_~n ], [ %ivbuf_~n, %ivloop_~n ]\n", n)
+    emit_ir0(mut s.restores, fe, "  call void @free(ptr %ivptr_~n)\n", n)
+    ir_id("%ivptr_", n)
+}
+
 priv fn c_arg_iovecs(mut out: str, mut fe: FnEmitter, c: FnCtx, m: BirModule, mut memo: EmitMemo, mut s: CSite, place: BirPlace) fails { BodyGap } {
     let (p, len_s): (str, str) = slice_slot_parts(mut out, mut fe, c, m, mut memo, place)?
     let n = fresh_tmp(mut fe)
@@ -390,7 +407,9 @@ priv fn c_arg_iovecs(mut out: str, mut fe: FnEmitter, c: FnCtx, m: BirModule, mu
     inst_ir2(mut out, fe, "  %ciov_gt_~0 = icmp ugt i64 ~1, 2147483647", nid, len_s)
     inst_ir2(mut out, fe, "  %ciov_cl_~0 = select i1 %ciov_gt_~0, i64 2147483647, i64 ~1", nid, len_s)
     inst_ir2(mut out, fe, "  ~0 = trunc i64 %ciov_cl_~1 to i32", cnt, nid)
-    c_operand(mut s, "ptr", c_lent(false), p); c_operand(mut s, "i32", "i32", cnt)
+    let native = if c.target is .Armv7Linux { c_armhf_iovecs(mut out, mut fe, mut s, n, p) } else { p }
+    c_operand(mut s, "ptr", c_lent(false), native)
+    c_operand(mut s, "i32", "i32", cnt)
 }
 
 priv fn c_arg_cstr_or_argv(mut out: str, mut fe: FnEmitter, c: FnCtx, m: BirModule, mut memo: EmitMemo, mut s: CSite, place: BirPlace, is_argv: bool) fails { BodyGap } {

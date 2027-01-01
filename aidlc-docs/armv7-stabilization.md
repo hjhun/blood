@@ -50,3 +50,9 @@ The original SIGUSR1 installation succeeded but a subsequent query returned a di
 A Cortex-A7 test installed SIG_IGN with SIGUSR2 and signal 48 masked and SA_RESTART set. Both normal and signal-safe queries and replacements preserved the fields. Setting SIGKILL failed with EINVAL and the test restored the original SIGUSR1 action. The host test also covers the final mask word and signed flags. One concurrent terminal wake test failed once in the sandbox and passed on reruns both outside and inside it. The cause of that first failure remains undetermined.
 
 The POSIX ABI test now checks the native message, resolver and signal layouts. To check the cross target, a temporary Blood driver emitted the same POSIX probe under QEMU. Clang 18 compiled it against the armhf sysroot (302 static assertions in the generated source). The native host probe passed too.
+
+### Unit 1D — compiler-generated iovecs
+
+The foreign signature checker accepts a read-only array of byte slices for writev, but ownership analysis rejected an ordinary call with borrowed_view. The compiler now treats precisely that argument as a read for the duration of the call. Mutable nested slices and raw pointer crossings remain restricted. On ARMv7 the LLVM backend copies the headers from 16-byte Blood slices to 8-byte native iovecs and releases the temporary after capturing errno. Payloads stay in the original buffers.
+
+Native x86-64 and emulated armhf wrote the same ten bytes from three slices with an empty middle slice. An empty array returned zero. A negative descriptor returned EBADF. The records test received the exact concatenation of ten sendmsg bytes and five writev bytes under QEMU 5.2 and 8.2.

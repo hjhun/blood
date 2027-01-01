@@ -82,8 +82,8 @@ field offsets even when the system call succeeds.
 ```
 
 Expect `armabi ok` after the flag, atomic operation and metadata checks.
-The records mode checks the UTC offset and two-buffer sendmsg and recvmsg
-on a local socket pair. It does not require kernel TLS offload.
+The records mode checks the UTC offset and sendmsg, writev and recvmsg on a local
+socket pair. It includes an empty writev and an invalid descriptor. It does not require kernel TLS offload.
 
 ## Threads and loopback networking
 

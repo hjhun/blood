@@ -1880,3 +1880,16 @@ test "b1176: emit_fn_unit keeps SSA name for CRet.Void Fieldless results (missin
     }
     assert got_gap && out_bad.len == 0
 }
+
+test "armhf iovecs pack native length words and release the temporary after the call" {
+    let s = CSite { types: Vec.new(), operands: Vec.new(), guards: Vec.new(), strings: Vec.new(), copies: Vec.new() }
+    let out: str = ""
+    let fe = plain_frame()
+    fe.ptr_width = .B32
+    assert c_armhf_iovecs(mut out, mut fe, mut s, 7, "%src") == "%ivptr_7"
+    assert out.contains("icmp eq i32 %ciov_cnt_7, 0")
+    assert out.contains("getelementptr { ptr, i64 }, ptr %src, i32 %ivi_7")
+    assert out.contains("getelementptr { ptr, i32 }, ptr %ivbuf_7, i32 %ivi_7")
+    assert out.contains("trunc i64 %ivl_7 to i32")
+    assert s.restores.contains("call void @free(ptr %ivptr_7)")
+}

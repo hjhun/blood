@@ -191,6 +191,7 @@ test "a byte slice crosses as a slice, and one C writes when it is lent mut" {
     assert fo_shape(fo_op("write", [fo_view(0), fo_view(2)], 4, true))? == "i32, slice -> i64 errno"
     assert fo_shape(fo_op("read", [fo_view(0), fo_p(blood.Binder.Mut, 2)], 4, true))? == "i32, slice C writes -> i64 errno"
     assert fo_shape(fo_op("writev", [fo_view(0), fo_view(11)], 4, true))? == "i32, iovecs -> i64 errno"
+    assert fo_refused(fo_op("writev", [fo_view(0), fo_p(.Mut, 11)], 4, true), .Param { index: 1 }, .Lent)
 }
 
 /// `op` with the parameters `mask` marks `@ptr`.

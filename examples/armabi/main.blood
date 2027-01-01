@@ -40,6 +40,10 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.En
     0
 }
 
+priv fn write_parts(fd: i32, parts: [[u8]]) -> i64 needs { std.os.Libc } fails { std.os.Errno } {
+    std.os.Libc.writev(fd, parts)?
+}
+
 /// Exercise the recvmsg wrapper with no ancillary data. No TLS offload is needed.
 priv fn message_records() -> bool needs { std.os.Libc } fails { std.os.Errno } {
     let (tx, rx) = std.os.unix_pair()?
@@ -47,13 +51,17 @@ priv fn message_records() -> bool needs { std.os.Libc } fails { std.os.Errno } {
     defer std.os.close_quiet(move rx)
     let n = std.os.send_vectored2(tx.borrow(), b"hello", b"world")?
     if n != 10 { return false }
+    let raw = tx.borrow().raw_fd()
+    if write_parts(raw, [b"arm", b"", b"hf"])? != 5 || write_parts(raw, [])? != 0 { return false }
+    let err = try { let _ = write_parts(-1, [b"x"])?; 0i32 } catch { std.os.Errno { code } => code }
+    if err != std.os.EBADF { return false }
     std.os.shutdown_write(tx)?
-    let bytes: [u8; 10] = [0; 10]
+    let bytes: [u8; 15] = [0; 15]
     let used = 0u64
-    while used < 10 {
-        let r = std.os.ktls_recv(rx.borrow(), mut bytes[used..10], 0)?
+    while used < 15 {
+        let r = std.os.ktls_recv(rx.borrow(), mut bytes[used..15], 0)?
         if r.bytes == 0 || r.cmsg_truncated || r.record_type is .Some { return false }
         used += r.bytes
     }
-    std.bytes.eq(bytes, b"helloworld")
+    std.bytes.eq(bytes, b"helloworldarmhf")
 }
