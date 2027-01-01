@@ -46,6 +46,10 @@ pub fn target_c_symbol_alias(t: LlvmTarget, symbol: str) -> Option<str> {
         return match symbol {
             "clock_gettime" => .Some("__clock_gettime64")
             "nanosleep" => .Some("__nanosleep64")
+            "select" => .Some("__select64")
+            "ppoll" => .Some("__ppoll64")
+            "getrusage" => .Some("__getrusage64")
+            "wait4" => .Some("__wait4_time64")
             "getrlimit" => .Some("getrlimit64")
             "mmap" => .Some("mmap64")
             "posix_fallocate" => .Some("posix_fallocate64")

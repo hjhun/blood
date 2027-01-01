@@ -14,10 +14,13 @@ priv fn abi_row(mut s: str, expr: str, val: i64) {
 
 priv fn perf_abi_probe_c() -> str {
     let s: str = "/* generated from std.perf constants */\n";
+    let word = std.mem.size_of<Box<u8>>()
+    if word == 4 { s.push("#define _FILE_OFFSET_BITS 64\n#define _TIME_BITS 64\n") }
     s.push("#include <stddef.h>\n#include <sys/resource.h>\n");
     abi_row(mut s, "RUSAGE_SELF", RUSAGE_SELF.to_i64());
-    abi_row(mut s, "sizeof(struct rusage)", std.mem.size_of<CRusage>().to_i64());
-    abi_row(mut s, "sizeof(struct rusage)", (CRUSAGE_WORDS * 8u64).to_i64());
+    let size = if word == 4 { 88u64 } else { std.mem.size_of<CRusage>() }
+    abi_row(mut s, "sizeof(struct rusage)", size.to_i64())
+    abi_row(mut s, "sizeof(struct rusage)", ru_offset(CRUSAGE_WORDS, word).to_i64())
     abi_row(mut s, "offsetof(struct rusage, ru_utime.tv_sec)", (CRUSAGE_UTIME_SEC_WORD * 8u64).to_i64());
     abi_row(mut s, "offsetof(struct rusage, ru_utime.tv_usec)", (CRUSAGE_UTIME_USEC_WORD * 8u64).to_i64());
     abi_row(mut s, "offsetof(struct rusage, ru_stime.tv_sec)", (CRUSAGE_STIME_SEC_WORD * 8u64).to_i64());
@@ -25,12 +28,12 @@ priv fn perf_abi_probe_c() -> str {
     abi_row(mut s, "sizeof(((struct rusage *)0)->ru_utime.tv_usec)", if std.os.linux() { 8i64 } else { 4i64 });
     abi_row(mut s, "sizeof(((struct rusage *)0)->ru_stime.tv_usec)", if std.os.linux() { 8i64 } else { 4i64 });
     abi_row(mut s, "sizeof(double[3])", std.mem.size_of<CLoadAvg>().to_i64());
-    abi_row(mut s, "offsetof(struct rusage, ru_maxrss)", (CRUSAGE_MAXRSS_WORD * 8u64).to_i64());
-    abi_row(mut s, "offsetof(struct rusage, ru_minflt)", (CRUSAGE_MINFLT_WORD * 8u64).to_i64());
-    abi_row(mut s, "offsetof(struct rusage, ru_majflt)", (CRUSAGE_MAJFLT_WORD * 8u64).to_i64());
-    abi_row(mut s, "offsetof(struct rusage, ru_nvcsw)", (CRUSAGE_NVCSW_WORD * 8u64).to_i64());
-    abi_row(mut s, "offsetof(struct rusage, ru_nivcsw)", (CRUSAGE_NIVCSW_WORD * 8u64).to_i64());
-    abi_row(mut s, "sizeof(((struct rusage *)0)->ru_maxrss)", 8i64);
+    abi_row(mut s, "offsetof(struct rusage, ru_maxrss)", ru_offset(CRUSAGE_MAXRSS_WORD, word).to_i64());
+    abi_row(mut s, "offsetof(struct rusage, ru_minflt)", ru_offset(CRUSAGE_MINFLT_WORD, word).to_i64());
+    abi_row(mut s, "offsetof(struct rusage, ru_majflt)", ru_offset(CRUSAGE_MAJFLT_WORD, word).to_i64());
+    abi_row(mut s, "offsetof(struct rusage, ru_nvcsw)", ru_offset(CRUSAGE_NVCSW_WORD, word).to_i64());
+    abi_row(mut s, "offsetof(struct rusage, ru_nivcsw)", ru_offset(CRUSAGE_NIVCSW_WORD, word).to_i64());
+    abi_row(mut s, "sizeof(((struct rusage *)0)->ru_maxrss)", word.to_i64());
     if std.os.linux() {
         s.push("#include <linux/perf_event.h>\n#include <sys/syscall.h>\n");
         abi_row(mut s, "PERF_TYPE_HARDWARE", PERF_TYPE_HARDWARE.to_i64());
@@ -82,6 +85,19 @@ priv fn perf_abi_probe_c() -> str {
         abi_row(mut s, "sizeof(((struct task_vm_info *)0)->resident_size)", 8)
     }
     s
+}
+
+test "armhf time64 rusage decodes adjacent signed long counters independently" {
+    let ru = CRusage { words: [0i64; 18] }
+    ru.words[4] = 0x1234_5678_0000_4321
+    ru.words[6] = 0x0000_0007_ffff_ffff
+    ru.words[10] = 0x0000_0003_0000_0005
+    assert ru_counter_at(ru, CRUSAGE_MAXRSS_WORD, 4) == 0x4321
+    assert ru_counter_at(ru, CRUSAGE_MINFLT_WORD, 4) == -1
+    assert ru_counter_at(ru, CRUSAGE_MAJFLT_WORD, 4) == 7
+    assert ru_counter_at(ru, CRUSAGE_NVCSW_WORD, 4) == 5
+    assert ru_counter_at(ru, CRUSAGE_NIVCSW_WORD, 4) == 3
+    assert ru_counter_at(ru, CRUSAGE_MAXRSS_WORD, 8) == ru.words[4]
 }
 
 test "std.perf C struct sizes, offsets, and constants match host headers" {

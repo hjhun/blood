@@ -477,6 +477,10 @@ test "ARMv7 glibc uses large files and time64 for file metadata and directory en
 test "ARM EABI file mappings keep the full offset and pointer returns use native width" {
     let .Some(mapping) = c_b32_narrow_for(.Armv7Linux, "mmap", 6) else { assert false; return }
     assert target_c_symbol_alias(.Armv7Linux, "mmap") == .Some("mmap64")
+    assert target_c_symbol_alias(.Armv7Linux, "select") == .Some("__select64")
+    assert target_c_symbol_alias(.Armv7Linux, "ppoll") == .Some("__ppoll64")
+    assert target_c_symbol_alias(.Armv7Linux, "getrusage") == .Some("__getrusage64")
+    assert target_c_symbol_alias(.Armv7Linux, "wait4") == .Some("__wait4_time64")
     assert c_b32_arg(mapping, 1) is .Some(CB32Arg.Size)
     assert c_b32_arg(mapping, 5) is .None
     assert mapping.ret is .Some(CB32Word.MapPtr)

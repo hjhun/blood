@@ -56,3 +56,11 @@ The POSIX ABI test now checks the native message, resolver and signal layouts. T
 The foreign signature checker accepts a read-only array of byte slices for writev, but ownership analysis rejected an ordinary call with borrowed_view. The compiler now treats precisely that argument as a read for the duration of the call. Mutable nested slices and raw pointer crossings remain restricted. On ARMv7 the LLVM backend copies the headers from 16-byte Blood slices to 8-byte native iovecs and releases the temporary after capturing errno. Payloads stay in the original buffers.
 
 Native x86-64 and emulated armhf wrote the same ten bytes from three slices with an empty middle slice. An empty array returned zero. A negative descriptor returned EBADF. The records test received the exact concatenation of ten sendmsg bytes and five writev bytes under QEMU 5.2 and 8.2.
+
+### Unit 1E — time64 and resource accounting
+
+A small program reported 8,589,934,594 minor faults before this repair. The armhf time64 rusage header contains two 16-byte timevals followed by 14 four-byte signed longs. Its 88 bytes fit the runtime buffer. Reading each counter at its own offset avoids combining neighboring fields. The compiler selects the glibc 2.34 time64 symbols for getrusage, wait4, select and ppoll. On a rerun the program linked to __getrusage64 and returned 10,112 KiB peak RSS and 885 minor faults. These numbers include emulator effects. The 37 generated performance assertions compiled against the armhf headers.
+
+### Phase 1 validation scope
+
+The compiler and standard library passed host type checking after the iovec changes. The basic example emitted LLVM IR for x86-64 Linux, AArch64 Linux and Wasm32-WASI. Only x86-64 Linux ran the native comparison here. The cross checks cover a glibc hard-float process under QEMU user mode. Kernel features, device memory pressure, child processes and network behavior require separate runtime tests in the following phases. Continue to check individual interfaces against the sysroot when those tests uncover discrepancies.

@@ -93,7 +93,8 @@ priv const SYS_PERF_EVENT_OPEN_ARMV7: i64 = 364i64;
 priv const SLOT_NONE: u8 = 255u8;
 
 /// `getrusage(2)` constants shared by LP64 Linux (x86_64, aarch64) and macOS (arm64, x86_64).
-/// `sizeof(struct rusage) == 144` (18 `i64` words); `ru_maxrss` sits at byte offset 32 (word 4).
+/// The two time64 timevals occupy 32 bytes. The following counters are native longs.
+/// These indices name LP64 words. Use ru_counter to read them on all targets.
 priv const RUSAGE_SELF: i32 = 0i32;
 priv const CRUSAGE_WORDS: u64 = 18u64;
 priv const CRUSAGE_UTIME_SEC_WORD: u64 = 0u64;
@@ -186,7 +187,8 @@ priv struct ProcStatusScan {
     overflow: bool,
 }
 
-/// `struct rusage` (`144` bytes on LP64 Linux and macOS); words 0..3 hold `ru_utime`/`ru_stime`, word 4 is `ru_maxrss`.
+/// Storage for the 144-byte LP64 or 88-byte armhf time64 rusage. The first four
+/// words hold ru_utime and ru_stime. The counters start at byte 32.
 @derive(Copy)
 @repr(C)
 priv struct CRusage {
@@ -613,6 +615,22 @@ priv fn rusage_rss(raw: i64) -> Option<u64> {
 }
 priv fn ru_u64(v: i64) -> u64 { if v > 0i64 { v.to_u64() } else { 0u64 } }
 
+/// Native offset after the two timevals, using the LP64 field index.
+priv fn ru_offset(index: u64, word: u64) -> u64 {
+    32 + (index - 4) * word
+}
+
+priv fn ru_counter_at(ru: CRusage, index: u64, word: u64) -> i64 {
+    if word == 8 { return ru.words[index] }
+    let off = ru_offset(index, word)
+    let pair = ru.words[off / 8].to_u64()
+    ((pair >> ((off % 8) * 8)) & 0xffff_ffff).to_i32().to_i64()
+}
+
+priv fn ru_counter(ru: CRusage, index: u64) -> i64 {
+    ru_counter_at(ru, index, std.mem.size_of<Box<u8>>())
+}
+
 /// Converts a `struct timeval` word pair from `CRusage` into nanoseconds without overflowing.
 /// On macOS `suseconds_t` is a signed 32-bit integer in a 64-bit slot, so mask and sign-extend
 /// the low 32 bits before clamping negatives to zero.
@@ -665,7 +683,7 @@ pub fn std.perf.wait4_rusage(pid: i32) -> (std.sys.Exit, std.perf.RusageDelta) n
     let is_linux: bool = std.os.linux()
     let user_ns: u64 = ru_timeval_ns(ru.words[CRUSAGE_UTIME_SEC_WORD], ru.words[CRUSAGE_UTIME_USEC_WORD], is_linux)
     let sys_ns: u64 = ru_timeval_ns(ru.words[CRUSAGE_STIME_SEC_WORD], ru.words[CRUSAGE_STIME_USEC_WORD], is_linux);
-    (std.sys.wait_exit(st.value), std.perf.RusageDelta { peak_rss_bytes: rusage_rss(ru.words[CRUSAGE_MAXRSS_WORD]), minor_faults: ru_u64(ru.words[CRUSAGE_MINFLT_WORD]), major_faults: ru_u64(ru.words[CRUSAGE_MAJFLT_WORD]), voluntary_csw: ru_u64(ru.words[CRUSAGE_NVCSW_WORD]), involuntary_csw: ru_u64(ru.words[CRUSAGE_NIVCSW_WORD]), user_ns, sys_ns })
+    (std.sys.wait_exit(st.value), std.perf.RusageDelta { peak_rss_bytes: rusage_rss(ru_counter(ru, CRUSAGE_MAXRSS_WORD)), minor_faults: ru_u64(ru_counter(ru, CRUSAGE_MINFLT_WORD)), major_faults: ru_u64(ru_counter(ru, CRUSAGE_MAJFLT_WORD)), voluntary_csw: ru_u64(ru_counter(ru, CRUSAGE_NVCSW_WORD)), involuntary_csw: ru_u64(ru_counter(ru, CRUSAGE_NIVCSW_WORD)), user_ns, sys_ns })
 }
 
 /// Returns the host 1-minute load average via POSIX `getloadavg(3)` on Linux and macOS,
@@ -816,7 +834,7 @@ pub fn std.perf.peak_rss_bytes() -> Option<u64> {
     }
     let ru: CRusage = CRusage { words: [0i64; 18] }
     if provide { PerfSys } { PerfSys.getrusage(RUSAGE_SELF, mut ru) } != 0i32 { return .None }
-    rusage_rss(ru.words[CRUSAGE_MAXRSS_WORD])
+    rusage_rss(ru_counter(ru, CRUSAGE_MAXRSS_WORD))
 }
 
 @overflow(trap)
