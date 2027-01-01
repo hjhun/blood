@@ -43,3 +43,19 @@ The external probe got HTTP 200 with 577 bytes and rejected an empty root
 store. The local HTTP/1.1, HTTP/2, WebSocket, TLS 1.3, mismatch and expiry
 checks passed. Use the integrated compiler on PATH for blood-dev lint
 comparisons because the seed cannot parse the linux-armv7 archive target.
+
+## Phase 7 — physical device handoff
+
+The owner confirmed that no physical ARMv7 board was available and asked
+to continue. Hardware status remains unverified. Keep the original test
+kit and prepare a separate integration kit using the Phase 6 sources and
+the AWS-LC build with Debian 12 headers. On a board, record CPU model,
+kernel, glibc version, free memory, uptime, the kit checksum and the test
+log. Test offline first, then the full run with DNS, system CA roots and
+a correct clock. Keep emulator results separate.
+
+The separate blood-armv7-integration.tar.gz bundle uses the same 14 checks
+as the initial kit. Under QEMU user mode with Debian glibc 2.36, 14/14
+passed. In a BusyBox guest, the 11 offline checks and the additional
+epoll_pwait2 check passed. Both executables require at most GLIBC_2.34
+versioned symbols. These checks do not establish physical board support.
