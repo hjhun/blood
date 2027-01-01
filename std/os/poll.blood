@@ -107,7 +107,8 @@ pub struct std.os.DarwinSigaction {
 
 /// Linux glibc and musl `struct sigaction` (`152` bytes, 8-aligned): `sa_handler` at 0, `sa_mask`
 /// (`128` bytes) at 8, `sa_flags` at 136, and `sa_restorer` at 144. Android's Bionic orders the
-/// fields differently.
+/// fields differently. glibc armhf uses a 140-byte native record. The runtime converts
+/// between these layouts when calling libc.
 @derive(Copy)
 @repr(C)
 pub struct std.os.LinuxSigaction {

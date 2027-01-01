@@ -42,3 +42,11 @@ Open checks include vectored I/O and message headers, signal and process records
 The armhf libc probe measured 8 bytes per iovec, 28 per msghdr and 12 per cmsghdr. Before the fix, sending two buffers over loopback returned zero for ten input bytes. After packing native pointer and size fields, the peer received the exact ten bytes. The records mode also checks sendmsg and recvmsg together using a Unix socket pair. Both QEMU 5.2 and 8.2 returned ten bytes in each direction of the syscall trace. This covers the message layout. It does not establish kernel TLS offload support.
 
 With TZ=EST5, reading a 64-bit word at byte 40 of struct tm returned a zone pointer (4678640 in one run). Reading the signed 32-bit field at byte 36 returned the expected -18000 seconds. The records mode checks this with a fixed Unix timestamp.
+
+### Unit 1C — signals and sysroot checks
+
+The original SIGUSR1 installation succeeded but a subsequent query returned a different mask. The armhf C probe measured a 140-byte sigaction with the mask, flags and restorer at bytes 4, 132 and 136. The runtime uses this record at the glibc boundary and keeps its existing 152-byte storage internally. The signal-safe path has its own conversion routines to preserve the runtime's call restrictions.
+
+A Cortex-A7 test installed SIG_IGN with SIGUSR2 and signal 48 masked and SA_RESTART set. Both normal and signal-safe queries and replacements preserved the fields. Setting SIGKILL failed with EINVAL and the test restored the original SIGUSR1 action. The host test also covers the final mask word and signed flags. One concurrent terminal wake test failed once in the sandbox and passed on reruns both outside and inside it. The cause of that first failure remains undetermined.
+
+The POSIX ABI test now checks the native message, resolver and signal layouts. To check the cross target, a temporary Blood driver emitted the same POSIX probe under QEMU. Clang 18 compiled it against the armhf sysroot (302 static assertions in the generated source). The native host probe passed too.

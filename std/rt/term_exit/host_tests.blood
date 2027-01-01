@@ -85,6 +85,27 @@ test "term_host fd encoding, winsize unpacking, timeout rounding, and generation
     assert th_next_gen(0xFFFF_FFFF_FFFF_FFFFu64) == 1u64
 }
 
+test "armhf sigaction preserves both halves of each mask word and signed flags" {
+    assert std.mem.size_of<LinuxSigaction32>() == 140
+    assert std.mem.align_of<LinuxSigaction32>() == 4
+    let mask: [u64; 16] = [0; 16]
+    mask[0] = 0x8000_0000_0000_0800
+    mask[15] = 0xaabb_ccdd_1122_3344
+    let act = std.os.LinuxSigaction {
+        handler: 0xf000_1001, mask, flags: (0x9400_0000u32).to_i32(), pad: 0, restorer: 0x7000_1000,
+    }
+    assert armhf_sigaction_encode(.None) is .None && te_armhf_sigaction_encode(.None) is .None
+    let (Some(raw), Some(safe)) = (armhf_sigaction_encode(.Some(act)), te_armhf_sigaction_encode(.Some(act))) else {
+        assert false
+        return
+    }
+    assert raw.handler == 0xf000_1001 && raw.restorer == 0x7000_1000 && raw.flags == act.flags
+    assert raw.mask[0] == 0x800 && raw.mask[1] == 0x8000_0000
+    assert raw.mask[30] == 0x1122_3344 && raw.mask[31] == 0xaabb_ccdd
+    assert linux_sa_eq(armhf_sigaction_decode(safe), act)
+    assert linux_sa_eq(te_armhf_sigaction_decode(raw), act)
+}
+
 test "Bionic sigaction words carry every field and decode past stale padding" {
     let mask: [u64; 16] = [0; 16]
     mask[0] = 0x8000_0000_0000_0800

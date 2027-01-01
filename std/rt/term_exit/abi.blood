@@ -127,6 +127,7 @@ priv shareable extern service TermExitSigSys {
     fn tcflush(fd: i32, queue_selector: i32) -> i32 = "tcflush";
     @target(os: "macos") fn darwin_cfgetispeed(mode: std.sys.TtyMode) -> u64 = "cfgetispeed";
     @target(os: "macos") fn darwin_cfgetospeed(mode: std.sys.TtyMode) -> u64 = "cfgetospeed";
+    @target(os: "linux") fn linux_sigaction32(sig: i32, act: Option<LinuxSigaction32>, mut old: LinuxSigaction32) -> i32 = "sigaction";
     @target(os: "linux") fn linux_sigaction(sig: i32, act: Option<std.os.LinuxSigaction>, mut old: std.os.LinuxSigaction) -> i32 = "sigaction";
     @target(os: "macos") fn darwin_sigaction(sig: i32, act: Option<std.os.DarwinSigaction>, mut old: std.os.DarwinSigaction) -> i32 = "sigaction";
     fn pthread_sigmask(how: i32, set: std.sys.SigSet, mut old: std.sys.SigSet) -> i32 = "pthread_sigmask";
@@ -311,6 +312,37 @@ priv fn te_empty_darwin_sa() -> std.os.DarwinSigaction {
     std.os.DarwinSigaction { handler: 0u64, mask: 0u32, flags: 0i32 }
 }
 
+/// armhf places its 128-byte mask at byte 4. Split each word in little-endian order.
+@inline
+@overflow(wrap)
+priv fn te_armhf_sigaction_encode(act: Option<std.os.LinuxSigaction>) -> Option<LinuxSigaction32> {
+    match act {
+        .None => .None,
+        .Some(want) => {
+            let mask: [u32; 32] = [0; 32]
+            for i in 0u64..16u64 {
+                mask[2 * i] = want.mask[i].to_u32()
+                mask[2 * i + 1] = (want.mask[i] >> 32).to_u32()
+            }
+            .Some(LinuxSigaction32 {
+                handler: want.handler.to_u32(), mask, flags: want.flags, restorer: want.restorer.to_u32(),
+            })
+        }
+    }
+}
+
+@inline
+@overflow(wrap)
+priv fn te_armhf_sigaction_decode(raw: LinuxSigaction32) -> std.os.LinuxSigaction {
+    let mask: [u64; 16] = [0; 16]
+    for i in 0u64..16u64 {
+        mask[i] = raw.mask[2 * i].to_u64() | (raw.mask[2 * i + 1].to_u64() << 32)
+    }
+    std.os.LinuxSigaction {
+        handler: raw.handler.to_u64(), mask, flags: raw.flags, pad: 0, restorer: raw.restorer.to_u64(),
+    }
+}
+
 /// Signal-safe `SIGKILL` ABI probe buffer exclusive to `term_exit/abi.blood`.
 @inline
 @overflow(wrap)
@@ -393,6 +425,12 @@ priv fn linux_sigaction_signal_safe(
     mut old: std.os.LinuxSigaction,
 ) -> i32 needs { TermExitSigSys } {
     if !std.os.linux() { return -1 }
+    if std.mem.size_of<Box<u8>>() == 4 {
+        let native = LinuxSigaction32 { handler: 0, mask: [0; 32], flags: 0, restorer: 0 }
+        if TermExitSigSys.linux_sigaction32(signo, te_armhf_sigaction_encode(act), mut native) != 0 { return -1 }
+        old = te_armhf_sigaction_decode(native)
+        return 0
+    }
     let slot = rt_root_addr<RtRoot>() + ROOT_LINUX_SIGACTION_ABI
     let tag = std.rt.atomic_load_at<u32>(slot, .Acquire)
     if tag == LINUX_SA_ABI_UNKNOWN {

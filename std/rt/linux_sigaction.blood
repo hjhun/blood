@@ -18,9 +18,50 @@ priv const LINUX_SA_ABI_UNKNOWN: u32 = 0
 priv const LINUX_SA_ABI_GLIBC: u32 = 1
 priv const LINUX_SA_ABI_BIONIC: u32 = 2
 
+/// glibc armhf sigaction has four-byte alignment and 140 bytes in total.
+@repr(C)
+priv struct LinuxSigaction32 {
+    handler: u32,
+    mask: [u32; 32],
+    flags: i32,
+    restorer: u32,
+}
+
+/// armhf places its 128-byte mask at byte 4. Split each word in little-endian order.
+@inline
+@overflow(wrap)
+priv fn armhf_sigaction_encode(act: Option<std.os.LinuxSigaction>) -> Option<LinuxSigaction32> {
+    match act {
+        .None => .None,
+        .Some(want) => {
+            let mask: [u32; 32] = [0; 32]
+            for i in 0u64..16u64 {
+                mask[2 * i] = want.mask[i].to_u32()
+                mask[2 * i + 1] = (want.mask[i] >> 32).to_u32()
+            }
+            .Some(LinuxSigaction32 {
+                handler: want.handler.to_u32(), mask, flags: want.flags, restorer: want.restorer.to_u32(),
+            })
+        }
+    }
+}
+
+@inline
+@overflow(wrap)
+priv fn armhf_sigaction_decode(raw: LinuxSigaction32) -> std.os.LinuxSigaction {
+    let mask: [u64; 16] = [0; 16]
+    for i in 0u64..16u64 {
+        mask[i] = raw.mask[2 * i].to_u64() | (raw.mask[2 * i + 1].to_u64() << 32)
+    }
+    std.os.LinuxSigaction {
+        handler: raw.handler.to_u64(), mask, flags: raw.flags, pad: 0, restorer: raw.restorer.to_u64(),
+    }
+}
+
 /// Raw Linux `sigaction(2)` seam for normal-context and post-`fork` callers.
 @target(os: "linux")
 priv shareable extern service LinuxSigactionSys {
+    fn sigaction32(sig: i32, act: Option<LinuxSigaction32>, mut old: LinuxSigaction32) -> i32 = "sigaction";
     fn sigaction(
         sig: i32,
         act: Option<std.os.LinuxSigaction>,
@@ -147,6 +188,7 @@ priv fn linux_sigaction_probe(
 @overflow(wrap)
 priv fn linux_sigaction_abi() -> u32 {
     if !std.os.linux() { return LINUX_SA_ABI_UNKNOWN }
+    if std.mem.size_of<Box<u8>>() == 4 { return LINUX_SA_ABI_GLIBC }
     let cached = linux_sigaction_abi_load()
     if cached != LINUX_SA_ABI_UNKNOWN { return cached }
     let tag = provide { LinuxSigactionSys } {
@@ -198,6 +240,13 @@ priv fn linux_sigaction(
 ) -> i32 needs { LinuxSigactionSys } {
     if !std.os.linux() { return -1 }
     let cached = linux_sigaction_abi_load()
+    if std.mem.size_of<Box<u8>>() == 4 {
+        if cached == LINUX_SA_ABI_UNKNOWN { linux_sigaction_abi_publish(LINUX_SA_ABI_GLIBC) }
+        let native = LinuxSigaction32 { handler: 0, mask: [0; 32], flags: 0, restorer: 0 }
+        if LinuxSigactionSys.sigaction32(signo, armhf_sigaction_encode(act), mut native) != 0 { return -1 }
+        old = armhf_sigaction_decode(native)
+        return 0
+    }
     let next = cached
     let rc = linux_sigaction_core(
         mut next,
