@@ -142,9 +142,21 @@ priv fn clients(datagram: bool, v6: bool) -> bool needs { std.sys.Net, std.sys.T
     ok
 }
 
-priv fn stress() -> bool needs { std.tasks.Tasks, std.sys.Threads, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+/// Pool telemetry briefly opens procfs files on another thread. Sample
+/// across that activity so a persistent extra descriptor still counts.
+priv fn descriptor_floor() -> u64 needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let count = std.sys.Fs.list("/proc/self/fd")?.len()
+    for i in 0..4 {
+        std.sys.Clock.sleep(std.time.millis(10))
+        let sample = std.sys.Fs.list("/proc/self/fd")?.len()
+        if sample < count { count = sample }
+    }
+    count
+}
+
+priv fn stress() -> bool needs { std.tasks.Tasks, std.sys.Threads, std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
     if !pool() || !threads()? { return false }
-    let fds = std.sys.Fs.list("/proc/self/fd")?.len()
+    let fds = descriptor_floor()?
     let rss = std.perf.rss_bytes() ?? 0u64
     let mutex = std.sync.Mutex.new<u64>(0)
     let atom = std.sync.Atomic.new<u64>(0xffff_ffff)
@@ -163,10 +175,36 @@ priv fn stress() -> bool needs { std.tasks.Tasks, std.sys.Threads, std.sys.Fs, s
     let a = std.sync.Atomic.into_inner(move atom)
     let m = std.sync.Mutex.into_inner(move mutex)
     for j in 0..64 { if !threads()? { return false } }
-    let after = std.sys.Fs.list("/proc/self/fd")?.len()
+    let after = descriptor_floor()?
     let end = std.perf.rss_bytes() ?? 0u64
     std.sys.Stdio.write_out("mutex=$m atomic=$a fds=$fds/$after rss=$rss/$end\n")?
     complete && a == 0xffff_ffffu64 + 128000 && m == 128000 && fds == after
+}
+
+/// Keep one process and pool alive across rounds. Sample between rounds after
+/// joining the dedicated threads and closing all four loopback servers.
+priv fn soak(seconds: u64) -> bool
+    needs { std.tasks.Tasks, std.sys.Threads, std.sys.Net, std.sys.Fs, std.sys.Stdio, std.sys.Clock }
+    fails { std.sys.IoError } {
+    let start = std.sys.Clock.now()
+    let baseline = 0u64
+    let round = 0u64
+    loop {
+        round += 1
+        if !stress()? { return false }
+        if !clients(false, false)? || !clients(true, false)? || !clients(false, true)? || !clients(true, true)? {
+            return false
+        }
+        let fds = descriptor_floor()?
+        let tasks = std.sys.Fs.list("/proc/self/task")?.len()
+        let rss = std.perf.rss_bytes() ?? 0u64
+        let elapsed = (std.sys.Clock.now() - start) / 1_000_000_000u64
+        std.sys.Stdio.write_out("round=$round seconds=$elapsed fds=$fds threads=$tasks rss=$rss\n")?
+        if round == 1 { baseline = fds }
+        if fds != baseline || tasks == 0 || rss == 0 { return false }
+        if elapsed >= seconds { return true }
+        std.sys.Clock.sleep(std.time.millis(5000))
+    }
 }
 
 priv fn pwait() -> bool needs { std.os.Libc, std.os.EpollSys } fails { std.os.Errno } {
@@ -180,7 +218,7 @@ priv fn pwait() -> bool needs { std.os.Libc, std.os.EpollSys } fails { std.os.Er
     )? == 0
 }
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Threads, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.sys.DnsError } {
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Threads, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Fs, std.sys.Clock, std.os.Libc } fails { std.sys.IoError, std.sys.DnsError } {
     let args = std.os.args()
     if args.len() != 1 { return 2 }
     let ok = match args[0] {
@@ -188,6 +226,8 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Threads, std.sys
             clients(false, false)? && clients(true, false)? && clients(false, true)? && clients(true, true)?
         }
         "stress" => provide { std.tasks.Tasks.Live } { stress()? }
+        "soak-short" => provide { std.tasks.Tasks.Live } { soak(60)? }
+        "soak" => provide { std.tasks.Tasks.Live } { soak(86_400)? }
         "pwait" => provide { std.os.EpollSys } { pwait() ?? false }
         "threads" => threads()?
         "timeout" => {

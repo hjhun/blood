@@ -74,7 +74,7 @@ jobs:
           cp -R std examples/{armhttp,armhttps} "$WORK/web/"
           cp -R pkg/{verify,schedule,html,tls,http} "$WORK/web/pkg/"
           cd "$WORK/web"
-          echo 'Workspace { members: ["std", "pkg/verify", "pkg/schedule", "pkg/html", "pkg/tls", "pkg/tls/io", "pkg/http", "pkg/http/client", "armhttp", "armhttps", "pkg/tls/awslc"] }' > workspace.blood
+          echo 'Workspace { members: ["std", "pkg/verify", "pkg/schedule", "pkg/html", "pkg/tls", "pkg/tls/io", "pkg/http", "pkg/http/client", "pkg/http/internal/test_support", "armhttp", "armhttps", "pkg/tls/awslc"] }' > workspace.blood
           export BLOOD_CC="$WORK/armhf-clang"
           "$RUNNER_TEMP/blood-new" build armhttps.main --target linux-armv7 -o ./armhttps-demo
           BLOOD_OFFLINE=1 "$RUNNER_TEMP/blood-new" build armhttp.main --target linux-armv7 -o ./armhttp-demo

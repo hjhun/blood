@@ -59,3 +59,19 @@ as the initial kit. Under QEMU user mode with Debian glibc 2.36, 14/14
 passed. In a BusyBox guest, the 11 offline checks and the additional
 epoll_pwait2 check passed. Both executables require at most GLIBC_2.34
 versioned symbols. These checks do not establish physical board support.
+
+## Phase 8 — single-process endurance
+
+The first one-minute trial stopped on round 3 when a single fd snapshot
+changed from six to five. A guest strace reproduced a five-to-four
+transition and showed the scheduler reading /proc/stat concurrently with
+the test listing /proc/self/fd. Sample over 40 ms and compare the minimum
+at each checkpoint. Retain strict equality within each stress round and
+across the post-network checkpoints. Run in a two-core Cortex-A7 guest with
+Debian 6.1, glibc 2.36, 256 MiB, four workers, allocator scrubbing and cache
+disabled. Run the [documented workload](../examples/armv7/README.md#long-running-workload)
+under a watchdog and report completion separately from launch.
+
+The revised pilot completed 11 rounds over 62 seconds with a post-network
+descriptor floor of five. The 24-hour run began in a fresh guest on
+2027-01-01 at 20:50 UTC. Completion and trends require the final log.

@@ -4,7 +4,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc 
     let args = std.os.args()
     if args.len() > 1 || (args.len() == 1 && args[0] != "range") { return 2 }
     std.sys.Fs.create_dir_mode("armfs-test", 0o700)?
-    defer { try { std.sys.Fs.remove_tree("armfs-test")? } catch { std.sys.IoError { .. } => {} } }
+    defer { let _ = try std.sys.Fs.remove_tree("armfs-test") }
     let path = "armfs-test/item"
     let fd = std.sys.Fs.open(path, .ReadWriteCreateNew)?
     defer std.sys.Fs.close_quiet(move fd)

@@ -178,7 +178,7 @@ for pkg in verify schedule html tls http; do
   cp -R "$repo/pkg/$pkg" "$work/webtest/pkg/"
 done
 cd "$work/webtest"
-echo 'Workspace { members: ["std", "pkg/verify", "pkg/schedule", "pkg/html", "pkg/tls", "pkg/tls/io", "pkg/tls/awslc", "pkg/http", "pkg/http/client", "armhttps"] }' > workspace.blood
+echo 'Workspace { members: ["std", "pkg/verify", "pkg/schedule", "pkg/html", "pkg/tls", "pkg/tls/io", "pkg/tls/awslc", "pkg/http", "pkg/http/client", "pkg/http/internal/test_support", "armhttps"] }' > workspace.blood
 ../blood-new build armhttps.main --target linux-armv7 -o ./armhttps-demo
 for mode in dns https untrusted; do
   BLOOD_THREADS=4 timeout 40s qemu-arm -cpu cortex-a7 \
@@ -238,3 +238,31 @@ kernel coverage. The external HTTPS and local protocol tests are opt-in.
 The v0.0.30 seed cannot parse the new linux-armv7 native archive target in
 the full workspace. Always bootstrap in a fresh directory as above. Use the
 resulting blood-new compiler for the full checkout and the web examples.
+
+## Long-running workload
+
+Use a Linux guest or board with procfs and IPv4 and IPv6 loopback enabled.
+Run the one-minute pilot first. The full workload keeps a single process
+and worker pool alive for at least 24 hours. Use a persistent working
+directory for the log. A host-side limit also covers a stuck guest.
+
+```sh
+export BLOOD_THREADS=4 BLOOD_RT_SCRUB=1 BLOOD_RT_NOCACHE=1
+timeout 180 ./armcheck-demo soak-short &&
+  timeout 90000 ./armcheck-demo soak >soak.log 2>&1
+```
+
+Each round runs the stress check and 256 loopback exchanges, then reports
+monotonic elapsed seconds, open descriptor count, thread count and resident
+bytes. The next round starts after a five-second sleep. A failing exchange,
+incorrect counter, changing descriptor count or missing measurement fails
+the run. Look for a sustained increase in resident bytes or thread count
+even if the command exits successfully. Inspect the last line for
+`soak ok` and verify that the final sample covers at least 86400 seconds.
+
+The scheduler periodically reads /proc and cgroup telemetry on another
+thread. Each descriptor count is the minimum of five samples ten
+milliseconds apart. This measures descriptors that remain open across
+the sampling interval. A round fails if the counts before and after the
+stress workload differ, or if the post-network count differs from round
+one. A short-lived descriptor can escape this check.
