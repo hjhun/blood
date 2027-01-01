@@ -1,12 +1,21 @@
 /// Timed waits on a 32-bit word, paired with the wake intrinsics in `std/sync/atomic.blood`.
 namespace std.rt;
 
+/// ARM EABI SYS_futex takes a relative timeout with two 32-bit longs.
+/// native_wait_chunk_ns bounds the seconds field to INT32_MAX.
+@derive(Copy)
+@repr(C)
+priv struct FutexTimespec32 { priv sec: i32, priv nsec: i32 }
+
 /// Timed 0-FD wait: Linux `syscall(SYS_futex, ...)` (`202` x86-64, `98` aarch64), Darwin's public
 /// `os_sync_wait_on_address_with_timeout` (libSystem, macOS 14.4+ / iOS 17.4+ / tvOS 17.4+ /
 /// visionOS 1.1+ / watchOS 10.4+), and POSIX `nanosleep` for the bounded backoff used when a
 /// native timed wait is absent or fails persistently.
 @target(os: "linux", os: "macos")
 priv shareable extern service WaitSys {
+    @target(os: "linux") fn futex_wait32(
+        nr: i32, ...uaddr: u32, op: i32, val: u32, mut timeout: FutexTimespec32, uaddr2: u32, val3: u32,
+    ) -> i32 = "syscall";
     @target(os: "linux") fn futex_wait(
         nr: i64,
         ...uaddr: u64,
@@ -395,15 +404,20 @@ priv fn native_wait_once(addr: u64, expected: u32, chunk_ns: u64) -> WaitOutcome
         };
         classify_win_wait_on_address(ok, err)
     } else if std.os.linux() {
-        let nr: i64 = match resolve_linux_futex_nr() {
-            Option.Some(n) => n,
-            Option.None => return WaitOutcome.Unsupported,
-        };
         let sec: i64 = (chunk_ns / 1_000_000_000u64).to_i64();
         let nsec: i64 = (chunk_ns % 1_000_000_000u64).to_i64();
-        let ts: std.os.Timespec = std.os.Timespec { sec, nsec };
-        let rc: i64 = provide { WaitSys } {
-            WaitSys.futex_wait(nr, addr, FUTEX_WAIT_PRIVATE, expected, mut ts, 0u64, 0u32)
+        let rc: i64 = if std.mem.size_of<Box<u8>>() == 4 {
+            let ts = FutexTimespec32 { sec: sec.to_i32(), nsec: nsec.to_i32() }
+            let status = provide { WaitSys } {
+                WaitSys.futex_wait32(240i32, addr.to_u32(), FUTEX_WAIT_PRIVATE, expected, mut ts, 0u32, 0u32)
+            }
+            status.to_i64()
+        } else {
+            let nr = resolve_linux_futex_nr() ?? return WaitOutcome.Unsupported
+            let ts = std.os.Timespec { sec, nsec }
+            provide { WaitSys } {
+                WaitSys.futex_wait(nr, addr, FUTEX_WAIT_PRIVATE, expected, mut ts, 0u64, 0u32)
+            }
         };
         let err: i32 = if rc == -1i64 { rt_posix_errno(0i32) } else { 0i32 };
         classify_linux_futex_wait(rc, err)

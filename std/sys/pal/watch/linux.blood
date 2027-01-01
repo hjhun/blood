@@ -7,7 +7,7 @@ namespace std.sys;
 // ============================================================================
 
 priv fn linux_make_epoll_entry(want: u32, data: u64) -> std.os.EpollEntry {
-    let lay: std.os.EpollLayout = std.os.epoll_layout(std.os.host_cpu())
+    let lay: std.os.EpollLayout = std.os.host_epoll_layout()
     let words: [u32; 4] = [0u32; 4]
     words[0] = want
     words[lay.data_at] = (data & 0xFFFF_FFFFu64).to_u32()

@@ -644,7 +644,7 @@ pub fn thread_spawn_raw(
         thread_release_staged(parts_addr)
         thread_spawn_failed(errno)
     } else {
-        if false { let _ = thread_entry(0) }
+        if false { let _ = dedicated_pthread_entry(.None) }
         let entry_addr = std.ffi.CFn.raw(provide { ThreadEntryPosixSys } { ThreadEntryPosixSys.entry() })
         let created = thread_posix_create(entry_addr, cb, id, resolved_stack, parts_addr)
         if created.cb != 0 {
@@ -830,8 +830,14 @@ pub fn thread_worker_run(cb: u64) {
 
 /// POSIX `pthread_create` start routine for dedicated OS threads.
 ///
-/// Registered in `compiler.unit_name_is_step_uncounted` and `INTERNAL_EXPORT_HOOKS`.
+/// The C ABI passes one pointer-sized argument. Widen it only inside the callback.
 @c_fn("blood_rt_thread_entry")
+priv fn dedicated_pthread_entry(arg: Option<std.ffi.MutPtr<u8>>) -> Option<std.ffi.MutPtr<u8>> {
+    let word = match arg { .Some(p) => p.raw(), .None => 0u64 }
+    let _ = thread_entry(word)
+    .None
+}
+
 @cold
 pub fn thread_entry(cb: u64) -> u64 {
     if cb == 0 { return 0 }

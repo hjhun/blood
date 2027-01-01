@@ -350,8 +350,8 @@ pub fn std.os.host_arch() -> Option<std.os.CpuArch> needs { std.sys.Env } {
     std.os.uname_arch()
 }
 
-/// The host CPU for records std must shape now: every supported Linux and macOS CPU is one of
-/// the two std has shapes for, so an unnamed host keeps the x86_64 shape std shipped with.
+/// The host CPU for the two 64-bit record shapes. An unnamed host keeps the x86_64
+/// fallback. For epoll records use [[std.os.host_epoll_layout]] to include ARM EABI.
 ///
 /// A thread probes once via [[std.os.host_arch_raw]] ([[std.rt.host_cpu_word]] keeps the answer):
 /// `getauxval(AT_PLATFORM)` runs without a syscall on Linux and falls back to `uname(2)` when
@@ -366,6 +366,17 @@ pub fn std.os.host_cpu() -> std.os.CpuArch {
         },
         Option.None => std.os.CpuArch.X86_64,
     }
+}
+
+/// ARM EABI uses the same padded epoll records as AArch64, even on a 64-bit kernel.
+/// This selector only describes the record format, never the syscall numbers.
+priv fn epoll_record_arch() -> std.os.CpuArch {
+    if std.os.linux() && std.mem.size_of<Box<u8>>() == 4 { .Aarch64 } else { std.os.host_cpu() }
+}
+
+/// The native event record layout, including 32-bit ARM EABI alignment.
+pub fn std.os.host_epoll_layout() -> std.os.EpollLayout {
+    std.os.epoll_layout(epoll_record_arch())
 }
 
 /// One `struct epoll_event` as four 32-bit words, the shape the kernel reads through a
@@ -440,6 +451,11 @@ pub shareable extern service std.os.EpollSys {
     fn epoll_ctl(ep: i32, op: i32, fd: i32, ev: std.os.EpollEntry) -> i32 fails { std.os.Errno } = "epoll_ctl";
     fn epoll_wait(ep: i32, mut events: std.os.EpollEvents, max: i32, timeout_ms: i32) -> i32 fails { std.os.Errno } = "epoll_wait";
     fn epoll_wait_512(ep: i32, mut events: std.os.EpollEvents512, max: i32, timeout_ms: i32) -> i32 fails { std.os.Errno } = "epoll_wait";
+    // ARM EABI packs syscall arguments into 32-bit words. The kernel still takes time64.
+    fn epoll_pwait2_armhf(
+        nr: i32, ...ep: i32, mut events: std.os.EpollEvents512, max: i32,
+        timeout: std.os.Timespec, sigmask: i32, sigsetsize: i32,
+    ) -> i32 fails { std.os.Errno } = "syscall";
     fn epoll_pwait2_ts_512(
         nr: i64,
         ...ep: i64,
@@ -637,7 +653,7 @@ priv fn ep_update_io(arch: std.os.CpuArch, ep: i32, fd: i32, add: Option<(u32, u
 
 /// Applies one `Kevent64` change to epoll instance `ep`; `0` or the `errno`.
 pub fn std.os.ep_apply(ep: i32, c: std.os.Kevent64) -> i32 needs { std.os.EpollSys, std.os.Libc } {
-    std.os.ep_apply_for(std.os.host_cpu(), ep, c)
+    std.os.ep_apply_for(epoll_record_arch(), ep, c)
 }
 
 /// `ep_apply` for `arch`: one wait's changes read the CPU once and hand it down.
@@ -692,7 +708,7 @@ pub fn std.os.ep_kevent(ident: u64, filter: i16, flags: u16, data: i64, udata: u
 pub fn std.os.epoll_wait_kevents(ep: i32, changes: [std.os.Kevent64], mut events: [std.os.Kevent64], timeout: Option<std.os.Timespec>) -> u64 needs { std.os.EpollSys, std.os.Libc } fails { std.os.Errno } {
     if !std.os.linux() { fail std.os.Errno { code: std.os.ENOSYS } };
     if events.len() == 1 { fail std.os.Errno { code: std.os.EINVAL } }
-    let arch: std.os.CpuArch = std.os.host_cpu();
+    let arch: std.os.CpuArch = epoll_record_arch();
     let wrote: u64 = 0;
     for i in 0..changes.len {
         let c: std.os.Kevent64 = changes[i];

@@ -440,3 +440,21 @@ test "ARMv7 uses 32-bit arena lengths and glibc time64 and large-file symbols" {
     assert target_c_symbol_alias(.Armv7Linux, "pwrite") == .Some("pwrite64")
     assert target_c_symbol_alias(.Aarch64Linux, "clock_gettime") is .None
 }
+
+test "ARMv7 narrows pthread and socket ABI words without changing wasm imports" {
+    assert target_c_symbol_alias(.Armv7Linux, "getrlimit") == .Some("getrlimit64")
+    for sym in ["pthread_attr_setstacksize", "pthread_attr_setguardsize"] {
+        let .Some(nw) = c_b32_narrow_for(.Armv7Linux, sym, 2) else { assert false; return }
+        assert c_b32_arg(nw, 1) is .Some(CB32Arg.Size)
+    }
+    let .Some(clock) = c_b32_narrow_for(.Armv7Linux, "pthread_getcpuclockid", 2) else { assert false; return }
+    assert c_b32_arg(clock, 0) is .Some(CB32Arg.Trunc)
+    for sym in ["send", "recv", "sendto", "recvfrom"] {
+        let n = if sym == "send" || sym == "recv" { 4u64 } else { 6u64 }
+        let .Some(nw) = c_b32_narrow_for(.Armv7Linux, sym, n) else { assert false; return }
+        assert c_b32_arg(nw, 1) is .Some(CB32Arg.Ptr)
+        assert c_b32_arg(nw, 2) is .Some(CB32Arg.Size)
+        assert nw.ret is .Some(CB32Word.Size)
+        assert c_b32_narrow_for(.Wasm32Unknown, sym, n) is .None
+    }
+}

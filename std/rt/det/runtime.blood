@@ -346,7 +346,7 @@ priv fn det_alloc_run(bytes: u64, state_align: u64, parts_a: u64) {
 
 priv fn det_entry_addr() -> u64 {
     if std.os.target() is .Windows | .Wasm { return 0u64 }
-    if false { let _ = det_worker_entry(0u64) }
+    if false { let _ = det_pthread_entry(.None) }
     std.ffi.CFn.raw(provide { DetRuntimeSys } { DetRuntimeSys.entry() })
 }
 
@@ -734,8 +734,14 @@ pub fn det_worker_run(rec: u64) {
     }
 }
 
-/// Thread body of the worker whose record is at `rec`.
+/// Receive the worker record as a native pointer, including on ILP32.
 @c_fn("blood_rt_det_entry")
+priv fn det_pthread_entry(arg: Option<std.ffi.MutPtr<u8>>) -> Option<std.ffi.MutPtr<u8>> {
+    let word = match arg { .Some(p) => p.raw(), .None => 0u64 }
+    let _ = det_worker_entry(word)
+    .None
+}
+
 pub fn det_worker_entry(rec: u64) -> u64 {
     if rec == 0u64 { return 0u64 }
     det_worker_run(rec)

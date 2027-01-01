@@ -28,3 +28,9 @@ The acceptance criteria are an ELF32 ARM EABI5 executable with VFP argument pass
 ## Results
 
 The example passed on QEMU with runtime scrubbing enabled and caching disabled. The executable used `/lib/ld-linux-armhf.so.3` and advertised VFP register arguments. Omitting the arguments returned status 2 as expected. A second build emitted LLVM IR for the canonical triple. Additional programs read a text file and checked the wall and monotonic clocks. The clock program linked `__clock_gettime64@GLIBC_2.34`.
+
+## Thread and network follow-up
+
+The first armhf builds failed to start dedicated threads, crashed on multiple pool workers, and failed TCP, UDP and hostname resolution. Fixes cover pthread callback pointers, libc word sizes, timed futex waits, 32-bit address space limits for C strings, glibc address records, socket timeouts, accept and aligned epoll records.
+
+The [armcheck program](../examples/armcheck/main.blood) passed all nine cases on Cortex-A7 under QEMU 5.2 and 8.2 and on the x86-64 host. With runtime scrubbing enabled and caching disabled, the pool case passed ten runs each at one, two and four threads. Concurrent IPv4 and IPv6 TCP passed ten runs. QEMU traces showed actual thread creation and a timed futex wait. The emulator returned ENOSYS for epoll_pwait2, so only the epoll_wait fallback ran successfully. Network coverage is limited to loopback and localhost resolution.

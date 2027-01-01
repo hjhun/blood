@@ -5692,7 +5692,7 @@ priv fn spawn_worker_raw_publish(arg: u64, pub_page: u64, pub_slot: u64, created
     } else if std.os.target_os() == 3u8 {
         false
     } else {
-        if false { let _ = pool_thread_entry(0); () }
+        if false { let _ = pool_pthread_entry(.None); () }
         let storage: u64 = rt_alloc(THREAD_ATTR_BYTES);
         if storage == 0u64 { return false }
         let entry: u64 = std.ffi.CFn.raw(provide { PoolSys } { PoolSys.entry() });
@@ -7388,7 +7388,14 @@ priv fn pool_worker_recover(slot: u64, ctx_a: u64, step_trap: u8) {
 /// ([[blocking_worker_main_on]], bound to the page tagged in its argument, or the root page for the
 /// legacy [[BLOCKING_ENTRY_ARG]]) or the rescue thread ([[pool_rescue_main]]). Each ends with
 /// [[pool_thread_exit_hook]], so a budget unit it still owes is released only after it has exited.
-@c_fn("blood_rt_pool_entry") @overflow(trap)
+@c_fn("blood_rt_pool_entry")
+priv fn pool_pthread_entry(arg: Option<std.ffi.MutPtr<u8>>) -> Option<std.ffi.MutPtr<u8>> {
+    let word = match arg { .Some(p) => p.raw(), .None => 0u64 }
+    let _ = pool_thread_entry(word)
+    .None
+}
+
+@overflow(trap)
 pub fn pool_thread_entry(arg: u64) -> u64 {
     defer if std.rt.lockdep_active_tls() { std.rt.lockdep_thread_exit() };
     if arg == BLOCKING_ENTRY_ARG { return blocking_worker_main_on(0, true) }

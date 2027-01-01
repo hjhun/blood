@@ -268,8 +268,8 @@ pub fn collect_ccall_decls(m: BirModule, mut memo: EmitMemo, target: LlvmTarget,
         RtCSig { sym: sig.symbol.clone(), ret: "void", params: "", attrs: "" }
     } else {
         let raw_ext = extern_c_sig(m, mut memo, target, sig)?
-        if pw is PtrWidth.B32 && c_b32_needs_trap(raw_ext.params, sig.symbol) { set.push(c_decl("llvm.trap", DECL_TRAP)) }
-        let ext = c_b32_abi(raw_ext, sig, pw)
+        if pw is PtrWidth.B32 && c_b32_needs_trap(raw_ext.params, sig.symbol, target) { set.push(c_decl("llvm.trap", DECL_TRAP)) }
+        let ext = c_b32_abi(raw_ext, sig, target)
         match runtime_c_sig_for(ext.sym, pw) {
             .Some(rt) if c_sig_compatible(rt, ext) => c_rt_sig_for_target(move rt, target)
             _ => match objc_block_c_sig(ext.sym) {
@@ -414,6 +414,25 @@ priv fn c_b32(move ptrs: Vec<u64>, move trunc: Vec<u64>, move size: Vec<u64>, mo
     .Some(CB32Narrow { ptrs, trunc, size, saturate, ret })
 }
 
+/// Hosted ILP32 bindings use native pthread, size_t, ssize_t and long widths.
+/// Keep the WebAssembly runtime's private imports on their existing signatures.
+pub fn c_b32_narrow_for(target: LlvmTarget, symbol: str, n: u64) -> Option<CB32Narrow> {
+    if target is .Armv7Linux {
+        if (symbol == "pthread_attr_setstacksize" || symbol == "pthread_attr_setguardsize") && n == 2 {
+            return c_b32([0], [], [1], [], .None)
+        }
+        if symbol == "pthread_getcpuclockid" && n == 2 { return c_b32([], [0], [], [], .None) }
+        if symbol == "sched_getaffinity" && n == 3 { return c_b32([2], [], [1], [], .None) }
+        if symbol == "sysconf" && n == 1 { return c_b32([], [], [], [], .Some(.Size)) }
+        if symbol == "syscall" && n >= 1 { return c_b32([], [0], [], [], .Some(.Size)) }
+        if ((symbol == "send" || symbol == "recv") && n == 4)
+            || ((symbol == "sendto" || symbol == "recvfrom") && n == 6) {
+            return c_b32([1], [], [2], [], .Some(.Size))
+        }
+    }
+    c_b32_narrow(symbol, n)
+}
+
 /// The 32-bit narrowing of a direct call to `symbol` with `n` operands (a variadic call counts its
 /// `...`), or `None` for a function whose prototype holds no pointer or `size_t` to narrow.
 pub fn c_b32_narrow(symbol: str, n: u64) -> Option<CB32Narrow> {
@@ -458,9 +477,9 @@ pub fn c_b32_arg(nw: CB32Narrow, i: u64) -> Option<CB32Arg> {
 
 /// Whether a direct B32 call to `symbol` with `ext_params` guards any raw `i64` pointer or
 /// `size_t` operand via `@llvm.trap()` ([[CB32Arg.Ptr]] or [[CB32Arg.Size]]).
-priv fn c_b32_needs_trap(ext_params: str, symbol: str) -> bool {
+priv fn c_b32_needs_trap(ext_params: str, symbol: str, target: LlvmTarget) -> bool {
     let ps = c_sig_param_spans(ext_params)
-    let Option.Some(nw) = c_b32_narrow(symbol, ps.len()) else { return false }
+    let Option.Some(nw) = c_b32_narrow_for(target, symbol, ps.len()) else { return false }
     for i in 0..ps.len() {
         let (lo, hi) = ps[i]
         if ext_params[lo..hi] == "i64" && c_b32_arg(nw, i) is .Some(arg) {
@@ -478,14 +497,14 @@ priv fn c_b32_needs_trap(ext_params: str, symbol: str) -> bool {
 pub fn c_b32_ret_word(nw: CB32Narrow, sig: CSignature) -> Option<CB32Word> {
     if sig.ret is CRet.Int { scalar } && bit_width(scalar) == 64 { nw.ret } else { .None }
 }
-/// `ext` as a direct call on `pw` declares it: on a 32-bit target every narrowed `i64` operand and a
+/// `ext` as a direct call on `target` declares it: on a 32-bit target every narrowed `i64` operand and a
 /// narrowed result become their C word, `ptr` or `i32` (attributes kept); on any other target, `ext`
 /// itself.
-priv fn c_b32_abi(move ext: RtCSig, sig: CSignature, pw: PtrWidth) -> RtCSig {
-    if !(pw is PtrWidth.B32) { return ext }
+priv fn c_b32_abi(move ext: RtCSig, sig: CSignature, target: LlvmTarget) -> RtCSig {
+    if !(target_ptr_width(target) is PtrWidth.B32) { return ext }
     let RtCSig { sym, ret: ext_ret, params: ext_params, attrs } = move ext
     let ps = c_sig_param_spans(ext_params)
-    let Option.Some(nw) = c_b32_narrow(sig.symbol, ps.len()) else {
+    let Option.Some(nw) = c_b32_narrow_for(target, sig.symbol, ps.len()) else {
         return RtCSig { sym, ret: ext_ret, params: ext_params, attrs }
     }
     let params_buf: str = ""

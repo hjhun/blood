@@ -391,10 +391,10 @@ pub fn std.sys.kevent_event_of(ev: std.os.Kevent64) -> std.sys.PollEvent {
 }
 
 /// A fresh queue over kernel descriptor `fd`, with the `epoll` shape of the host CPU it recorded
-/// at `open`: `std.os.epoll_layout` answers it from the kernel's `machine` field.
+/// at `open` using the target ABI and host CPU.
 priv fn poller_of(fd: i32) -> std.sys.Poller {
     let shape: std.sys.EpollShape = if std.os.linux() {
-        let layout: std.os.EpollLayout = std.os.epoll_layout(std.os.host_cpu());
+        let layout: std.os.EpollLayout = std.os.host_epoll_layout();
         std.sys.EpollShape { stride: layout.stride.to_u8(), data_word: layout.data_at.to_u8() }
     } else {
         std.sys.EpollShape { stride: 0, data_word: 0 }
@@ -602,16 +602,18 @@ priv fn linux_wait_raw(ep: i32, mut mode: std.sys.LinuxWaitMode, mut batch: std.
             std.Option.None {} => std.os.Timespec { sec: 0, nsec: 0 },
         };
         let got: std.Option<i32> = try {
-            let r: i64 = std.os.EpollSys.epoll_pwait2_ts_512(
-                std.os.SYS_EPOLL_PWAIT2,
-                ep.to_i64(),
-                mut batch,
-                LINUX_POLL_BATCH.to_i64(),
-                ts,
-                0i64,
-                std.os.LINUX_SIGSET_BYTES,
-            )?;
-            std.Option.Some { value: r.to_i32() }
+            let r: i32 = if std.mem.size_of<Box<u8>>() == 4 {
+                std.os.EpollSys.epoll_pwait2_armhf(
+                    std.os.SYS_EPOLL_PWAIT2.to_i32(), ep, mut batch, LINUX_POLL_BATCH.to_i32(),
+                    ts, 0i32, std.os.LINUX_SIGSET_BYTES.to_i32(),
+                )?
+            } else {
+                std.os.EpollSys.epoll_pwait2_ts_512(
+                    std.os.SYS_EPOLL_PWAIT2, ep.to_i64(), mut batch, LINUX_POLL_BATCH.to_i64(),
+                    ts, 0i64, std.os.LINUX_SIGSET_BYTES,
+                )?.to_i32()
+            };
+            std.Option.Some { value: r }
         } catch {
             std.os.Errno { code } => if code == std.os.EINTR {
                 std.Option.Some { value: -1 }

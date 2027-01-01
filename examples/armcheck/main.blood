@@ -1,0 +1,116 @@
+namespace armcheck
+
+priv fn threads() -> bool needs { std.sys.Threads } fails { std.sys.IoError } {
+    let gate = std.sync.Channel.new<u64>(1)
+    let sink = gate.sink()
+    defer std.sync.Sink.release(move sink)
+    let thread = match std.sys.Thread.spawn(move gate, { move child =>
+        let n = try { child.recv()? } catch { std.sync.ChannelClosed => 0u64 }
+        std.sync.Channel.release(move child)
+        n * 2
+    }) {
+        .Ok(handle) => handle
+        .Err(err) => {
+            let std.sys.Thread.SpawnError { arg, error } = move err
+            std.sync.Channel.release(move arg)
+            fail error
+        }
+    }
+    let sent = sink.send(21u64) is .Ok
+    let answer = std.sys.Thread.join(move thread)
+    sent && answer == 42
+}
+
+priv fn pool() -> bool needs { std.tasks.Tasks } {
+    let values: Vec<u64> = []
+    for i in 0..4096u64 { values.push(i) }
+    let squares = std.tasks.par_map(values.view_of(), { n => n * n })
+    for i in 0..4096u64 { if squares[i] != i * i { return false } }
+    true
+}
+
+priv fn loopback(v6: bool, port: u16) -> std.sys.SocketAddr {
+    if v6 { std.sys.SocketAddr.localhost_v6(port) } else { std.sys.SocketAddr.localhost(port) }
+}
+
+priv fn tcp(v6: bool) -> bool needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(loopback(v6, 0), std.sys.ListenOptions { backlog: 4 })?
+    defer std.sys.Net.close_quiet(move listener)
+    let port = std.sys.Net.local_port(listener)?
+    let client = std.sys.Net.connect(loopback(v6, port), .Some(std.os.Timespec { sec: 3, nsec: 0 }))?
+    defer std.sys.Net.close_quiet(move client)
+    let server = std.sys.Net.accept(listener)?
+    defer std.sys.Net.close_quiet(move server)
+    let poller = std.sys.Poll.open()?
+    defer { std.sys.Poll.close(mut poller) ?? () }
+    let token = std.sys.Token { raw: 0x1234_5678_9abc_def0u64 }
+    std.sys.Poll.register_fd(mut poller, server.borrow(), token, std.sys.Interest.of(.Readable))?
+    let events: Vec<std.sys.PollEvent> = Vec.with_capacity(4)
+    if std.sys.Poll.wait(mut poller, mut events, .Some(1_000_000u64))? != 0 { return false }
+    std.sys.Net.send(client, b"hello")?
+    if std.sys.Poll.wait(mut poller, mut events, .Some(1_000_000_000u64))? != 1 { return false }
+    if events[0].token.raw != token.raw || !events[0].readable { return false }
+    std.sys.Net.shutdown_write(client)?
+    let rx = std.bytes.Bytes.new()
+    while std.sys.Net.recv_upto(server, mut rx, 16)? > 0 {}
+    if !rx.view_of().eq(b"hello") { return false }
+    std.sys.Net.send(server, b"world")?
+    std.sys.Net.shutdown_write(server)?
+    let reply = std.bytes.Bytes.new()
+    while std.sys.Net.recv_upto(client, mut reply, 16)? > 0 {}
+    reply.view_of().eq(b"world")
+}
+
+priv fn udp(v6: bool) -> bool needs { std.sys.Net } fails { std.sys.IoError } {
+    let server = std.sys.bind_udp(loopback(v6, 0))?
+    defer std.sys.Net.close_quiet(move server)
+    let port = std.sys.Net.local_port(server)?
+    let client = std.sys.dial_udp(loopback(v6, port))?
+    defer std.sys.Net.close_quiet(move client)
+    let client_port = std.sys.Net.local_port(client)?
+    std.sys.Net.send(client, b"packet")?
+    let rx = std.bytes.Bytes.new()
+    let info = std.sys.Net.recv_from(server, mut rx, 32)?
+    if info.addr != loopback(v6, client_port) || info.len != 6 || !rx.view_of().eq(b"packet") { return false }
+    if std.sys.Net.send_to(server, info.addr, b"reply!")? != 6 { return false }
+    let reply = std.bytes.Bytes.new()
+    std.sys.Net.recv_upto(client, mut reply, 32)? == 6 && reply.view_of().eq(b"reply!")
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Threads, std.sys.Net, std.sys.Dns, std.sys.Poll } fails { std.sys.IoError, std.sys.DnsError } {
+    let args = std.os.args()
+    if args.len() != 1 { return 2 }
+    let ok = match args[0] {
+        "threads" => threads()?
+        "timeout" => {
+            let flag = std.sync.WaitFlag.new()
+            let expired = !flag.wait_timeout(20_000_000u64)
+            flag.notify_all()
+            let ready = flag.wait_timeout(1_000_000u64)
+            std.sync.WaitFlag.close(move flag)
+            expired && ready
+        }
+        "pool" => provide { std.tasks.PoolTasks } { pool() }
+        "dns" => {
+            let local = std.sys.Dns.resolve("localhost")?
+            local.contains("127.0.0.1") || local.contains("::1")
+        }
+        "parallel" => {
+            let thread = match std.sys.Thread.spawn(true, { move v6 => tcp(v6) ?? false }) {
+                .Ok(handle) => handle
+                .Err(err) => fail err.error
+            }
+            let ipv4 = tcp(false) ?? false
+            let ipv6 = std.sys.Thread.join(move thread)
+            ipv4 && ipv6
+        }
+        "tcp" => tcp(false)?
+        "tcp6" => tcp(true)?
+        "udp" => udp(false)?
+        "udp6" => udp(true)?
+        _ => return 2
+    }
+    if !ok { return 1 }
+    std.sys.Stdio.write_out("${args[0]} ok\n")?
+    0
+}

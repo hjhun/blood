@@ -238,7 +238,7 @@ test "system poll modify on unregistered descriptor fails NotFound" {
 test "system poll close marks poller spent even when close(2) fails EBADF" {
     if std.os.target_os() == 2u8 { return }
     provide { std.sys.Poll.Live } {
-        let layout: std.os.EpollLayout = std.os.epoll_layout(std.os.host_cpu())
+        let layout: std.os.EpollLayout = std.os.host_epoll_layout()
         let p: std.sys.Poller = std.sys.Poller {
             fd: 999999,
             shape: std.sys.EpollShape { stride: layout.stride.to_u8(), data_word: layout.data_at.to_u8() },
@@ -2020,7 +2020,7 @@ test "Poll.wait clears out before validation on Poll.Test and Poll.Live" {
 
         // Invalid raw kernel queue descriptor fails EBADF with out cleared.
         if std.os.linux() || std.os.target() is .MacOs {
-            let layout: std.os.EpollLayout = std.os.epoll_layout(std.os.host_cpu())
+            let layout: std.os.EpollLayout = std.os.host_epoll_layout()
             let bad: std.sys.Poller = std.sys.Poller {
                 fd: 999999,
                 shape: std.sys.EpollShape { stride: layout.stride.to_u8(), data_word: layout.data_at.to_u8() },
@@ -2158,7 +2158,7 @@ test "Linux epoll_batch stays compact, reuses one box, restores on error, and fr
         assert p.epoll_batch is .None
 
         // A struct-literal poller allocates lazily and restores its batch when epoll fails.
-        let layout = std.os.epoll_layout(std.os.host_cpu())
+        let layout = std.os.host_epoll_layout()
         let bad = std.sys.Poller {
             fd: 999999,
             shape: std.sys.EpollShape {

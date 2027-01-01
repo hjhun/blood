@@ -20,8 +20,8 @@ compiler's installed standard library would omit the ARMv7 runtime changes.
 work=$(mktemp -d)
 blood load --stage-only .
 blood build --dev blood.drive.main -o "$work/blood-new"
-cp -R std examples/armv7 "$work/"
-echo 'Workspace { members: ["std", "armv7"] }' > "$work/workspace.blood"
+cp -R std examples/armv7 examples/armcheck "$work/"
+echo 'Workspace { members: ["std", "armv7", "armcheck"] }' > "$work/workspace.blood"
 cd "$work"
 ```
 
@@ -59,10 +59,39 @@ Expect ELF32, ARM, EABI5, hard-float ABI, CPU architecture v7 and
 environment variable, grows a vector and prints `first/second env-ok 9801`
 with exit status 0. On an armhf device run `ARMHF_TEST=env-ok ./demo first second`.
 
+## Threads and loopback networking
+
+Build the [runtime checks](../armcheck/main.blood) in the same workspace.
+The network cases bind ephemeral loopback ports. Enable IPv6 loopback for
+`tcp6`, `udp6` and `parallel`. The resolver check needs a local `localhost` entry.
+
+```sh
+./blood-new build armcheck.main --target linux-armv7 -o ./armcheck-demo
+for mode in threads timeout pool dns tcp tcp6 udp udp6 parallel; do
+  BLOOD_THREADS=4 BLOOD_RT_SCRUB=1 BLOOD_RT_NOCACHE=1 \
+    timeout 15s qemu-arm -cpu cortex-a7 -L "$ARM_ROOT/usr/arm-linux-gnueabihf" \
+    ./armcheck-demo "$mode" || exit 1
+done
+```
+
+Each case prints its name followed by `ok` and exits with status 0.
+On a device, run the same cases directly, for example
+`BLOOD_THREADS=4 timeout 15s ./armcheck-demo parallel`.
+
+- `threads` sends a value over a channel and joins a dedicated OS thread.
+  `timeout` checks a timed wait before and after notification.
+  `pool` checks 4,096 results from a parallel map.
+- `tcp` and `tcp6` check connect, accept, readiness with a 64-bit token,
+  bidirectional data and half-close. `parallel` runs both on separate threads.
+- `udp` and `udp6` verify the sender address, port and reply payload.
+  `dns` resolves `localhost`.
+
 ## Experimental scope
 
 Only executables and LLVM IR are supported. Library output, C records passed
-by value and native crash unwinding are unsupported. Threading, networking
-and other platform-specific standard library APIs have not been validated.
+by value and native crash unwinding are unsupported. The checks above ran
+under QEMU user mode 5.2 and 8.2. Both exercised the `epoll_wait` fallback because
+QEMU returned `ENOSYS` for `epoll_pwait2`. Hardware, external DNS, TLS and
+non-loopback traffic remain unverified.
 There is no native ARMv7 compiler distribution. This target excludes
 soft-float, musl and Android.

@@ -119,7 +119,8 @@ pub enum std.sys.DnsError {
 /// - Android (Bionic) and Darwin: `ptr_24` is `ai_canonname`, `ptr_32` is `ai_addr`.
 /// - Windows (`_WIN64` `ADDRINFOA`): `addrlen`+`pad` is 8-byte `size_t ai_addrlen` at 16,
 ///   `ptr_24` is `ai_canonname`, `ptr_32` is `ai_addr`.
-/// `hints` leaves both zero.
+/// `hints` leaves all pointer slots zero. Its first 32 bytes also cover glibc's ILP32
+/// hints, whose three null pointers occupy bytes 20 through 31.
 @derive(Copy)
 @repr(C)
 pub struct std.sys.CAddrInfo {
@@ -150,6 +151,12 @@ pub struct std.sys.AddrInfoLayout {
 
 /// Default `struct addrinfo` / `ADDRINFOA` layout for `os` (`.Linux` assumes glibc or musl).
 pub fn std.sys.addrinfo_layout_for_os(os: std.os.Os) -> std.sys.AddrInfoLayout {
+    if os is .Linux && std.os.linux() && std.mem.size_of<Box<u8>>() == 4 {
+        return std.sys.AddrInfoLayout {
+            size: 32, flags_off: 0, family_off: 4, socktype_off: 8, protocol_off: 12,
+            addrlen_off: 16, addr_off: 20, canonname_off: 24, next_off: 28,
+        }
+    }
     let linux_order: bool = os is .Linux
     std.sys.AddrInfoLayout {
         size: 48u64,
@@ -279,6 +286,14 @@ priv shareable extern service std.sys.DnsSys {
     fn freeaddrinfo(res: std.ffi.Ptr<std.sys.CAddrInfo>) = "freeaddrinfo";
 }
 
+priv fn dns_read_pointer(base: u64, off: u64) -> u64 {
+    if std.mem.size_of<Box<u8>>() == 4 {
+        std.rt.dns_read_u32_le(base, off).to_u64()
+    } else {
+        std.rt.dns_read_u64(base, off)
+    }
+}
+
 /// Walks the `struct addrinfo` / `ADDRINFOA` linked list rooted at `head_addr` and extracts
 /// unique canonical IPv4 and IPv6 text addresses in resolver order.
 priv fn collect_addrinfo(head_addr: u64, layout: std.sys.AddrInfoLayout) -> Vec<str> {
@@ -291,7 +306,7 @@ priv fn collect_addrinfo(head_addr: u64, layout: std.sys.AddrInfoLayout) -> Vec<
         } else {
             std.rt.dns_read_u32_le(cur, layout.addrlen_off).to_u64()
         }
-        let sa: u64 = std.rt.dns_read_u64(cur, layout.addr_off)
+        let sa: u64 = dns_read_pointer(cur, layout.addr_off)
         if sa != 0u64 {
             if family == std.os.AF_INET && addrlen >= std.sys.SOCKADDR_IN_LEN.to_u64() {
                 let ip4: [u8; 4] = std.rt.dns_read_ipv4(sa, std.sys.SIN_ADDR_OFF)
@@ -301,7 +316,7 @@ priv fn collect_addrinfo(head_addr: u64, layout: std.sys.AddrInfoLayout) -> Vec<
                 push_unique_addr(mut out, move std.sys.format_ipv6(ip6))
             }
         }
-        cur = std.rt.dns_read_u64(cur, layout.next_off)
+        cur = dns_read_pointer(cur, layout.next_off)
     }
     out
 }
@@ -390,7 +405,7 @@ pub layer std.sys.Dns.Live: std.sys.Dns {
         defer {
             provide { std.sys.DnsSys } { std.sys.DnsSys.freeaddrinfo(head) }
         }
-        let layout = if std.os.linux() {
+        let layout = if std.os.linux() && std.mem.size_of<Box<u8>>() == 8 {
             linux_addrinfo_layout(std.rt.dns_read_u64(head.raw(), 24))
         } else {
             std.sys.addrinfo_layout()
