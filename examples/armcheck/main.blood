@@ -77,10 +77,118 @@ priv fn udp(v6: bool) -> bool needs { std.sys.Net } fails { std.sys.IoError } {
     std.sys.Net.recv_upto(client, mut reply, 32)? == 6 && reply.view_of().eq(b"reply!")
 }
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Threads, std.sys.Net, std.sys.Dns, std.sys.Poll } fails { std.sys.IoError, std.sys.DnsError } {
+priv fn echo_peer(server: std.os.Fd, datagram: bool) -> bool needs { std.sys.Net } fails { std.sys.IoError } {
+    let packet = std.bytes.Bytes.new()
+    if datagram {
+        let info = std.sys.Net.recv_from(server, mut packet, 32)?
+        return info.len == 1 && std.sys.Net.send_to(server, info.addr, packet.view_of())? == 1
+    }
+    let peer = std.sys.Net.accept(server)?
+    defer std.sys.Net.close_quiet(move peer)
+    if std.sys.Net.recv_upto(peer, mut packet, 1)? != 1 { return false }
+    std.sys.Net.send(peer, packet.view_of())?
+    true
+}
+
+priv fn serve(move server: std.os.Fd, datagram: bool) -> bool needs { std.sys.Net } {
+    defer std.sys.Net.close_quiet(move server)
+    for i in 0..64 {
+        let ok = echo_peer(server, datagram) ?? false
+        if !ok { return false }
+    }
+    true
+}
+
+priv fn exchange(addr: std.sys.SocketAddr, datagram: bool, id: u8) -> bool needs { std.sys.Net } fails { std.sys.IoError } {
+    let peer = if datagram {
+        std.sys.dial_udp(addr)?
+    } else {
+        std.sys.Net.connect(addr, .Some(std.os.Timespec { sec: 3, nsec: 0 }))?
+    }
+    defer std.sys.Net.close_quiet(move peer)
+    std.sys.Net.send(peer, [id])?
+    let reply = std.bytes.Bytes.new()
+    std.sys.Net.recv_upto(peer, mut reply, 1)? == 1 && reply.view_of()[0] == id
+}
+
+priv fn clients(datagram: bool, v6: bool) -> bool needs { std.sys.Net, std.sys.Threads, std.tasks.Tasks } fails { std.sys.IoError } {
+    let server = if datagram {
+        std.sys.bind_udp(loopback(v6, 0))?
+    } else {
+        std.sys.Net.listen(loopback(v6, 0), std.sys.ListenOptions { backlog: 64 })?
+    }
+    let port = try { std.sys.Net.local_port(server)? } catch {
+        e => { std.sys.Net.close_quiet(move server); fail e }
+    }
+    let address = loopback(v6, port)
+    let spec = (move server, datagram)
+    let thread = match std.sys.Thread.spawn(move spec, { move job =>
+        let (fd, udp_mode) = move job
+        serve(move fd, udp_mode)
+    }) {
+        .Ok(handle) => handle
+        .Err(err) => {
+            let std.sys.Thread.SpawnError { arg, error } = move err
+            let (fd, _) = move arg
+            std.sys.Net.close_quiet(move fd)
+            fail error
+        }
+    }
+    let ids: Vec<u8> = []
+    for j in 0..64u64 { ids.push(j.to_u8()) }
+    let answers = std.tasks.par_map(ids.view_of()) { id => exchange(address, datagram, id) ?? false }
+    let ok = std.sys.Thread.join(move thread)
+    for answer in answers { if !answer { return false } }
+    ok
+}
+
+priv fn stress() -> bool needs { std.tasks.Tasks, std.sys.Threads, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if !pool() || !threads()? { return false }
+    let fds = std.sys.Fs.list("/proc/self/fd")?.len()
+    let rss = std.perf.rss_bytes() ?? 0u64
+    let mutex = std.sync.Mutex.new<u64>(0)
+    let atom = std.sync.Atomic.new<u64>(0xffff_ffff)
+    let complete = true
+    let jobs: Vec<u64> = Vec.filled(16, 1000u64)
+    for i in 0..8 {
+        let done = std.tasks.par_map(jobs.view_of()) { count =>
+            for j in 0..count {
+                mutex.with { mut v => v += 1 }
+                let _ = atom.fetch_add(1u64, .SeqCst)
+            }
+            count
+        }
+        if done.len() != 16 { complete = false }
+    }
+    let a = std.sync.Atomic.into_inner(move atom)
+    let m = std.sync.Mutex.into_inner(move mutex)
+    for j in 0..64 { if !threads()? { return false } }
+    let after = std.sys.Fs.list("/proc/self/fd")?.len()
+    let end = std.perf.rss_bytes() ?? 0u64
+    std.sys.Stdio.write_out("mutex=$m atomic=$a fds=$fds/$after rss=$rss/$end\n")?
+    complete && a == 0xffff_ffffu64 + 128000 && m == 128000 && fds == after
+}
+
+priv fn pwait() -> bool needs { std.os.Libc, std.os.EpollSys } fails { std.os.Errno } {
+    let raw = std.os.EpollSys.epoll_create1(std.os.EPOLL_CLOEXEC)?
+    let fd = std.os.from_raw(raw)
+    defer std.os.close_quiet(move fd)
+    let events = std.os.EpollEvents512 { words: [0u32; 2048] }
+    std.os.EpollSys.epoll_pwait2_armhf(
+        std.os.SYS_EPOLL_PWAIT2.to_i32(), raw, mut events, 1, std.os.Timespec { sec: 0, nsec: 500000 },
+        0, std.os.LINUX_SIGSET_BYTES.to_i32(),
+    )? == 0
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Threads, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.sys.DnsError } {
     let args = std.os.args()
     if args.len() != 1 { return 2 }
     let ok = match args[0] {
+        "clients" => provide { std.tasks.PoolTasks } {
+            clients(false, false)? && clients(true, false)? && clients(false, true)? && clients(true, true)?
+        }
+        "stress" => provide { std.tasks.PoolTasks } { stress()? }
+        "pwait" => provide { std.os.EpollSys } { pwait() ?? false }
         "threads" => threads()?
         "timeout" => {
             let flag = std.sync.WaitFlag.new()

@@ -130,7 +130,7 @@ The network cases bind ephemeral loopback ports. Enable IPv6 loopback for
 
 ```sh
 ./blood-new build armcheck.main --target linux-armv7 -o ./armcheck-demo
-for mode in threads timeout pool dns tcp tcp6 udp udp6 parallel; do
+for mode in threads timeout pool stress dns tcp tcp6 udp udp6 parallel clients; do
   BLOOD_THREADS=4 BLOOD_RT_SCRUB=1 BLOOD_RT_NOCACHE=1 \
     timeout 15s qemu-arm -cpu cortex-a7 -L "$ARM_ROOT/usr/arm-linux-gnueabihf" \
     ./armcheck-demo "$mode" || exit 1
@@ -144,10 +144,18 @@ On a device, run the same cases directly, for example
 - `threads` sends a value over a channel and joins a dedicated OS thread.
   `timeout` checks a timed wait before and after notification.
   `pool` checks 4,096 results from a parallel map.
+  `stress` exercises 128,000 contended mutex and atomic updates, 64 more
+  channel exchanges on dedicated threads and a descriptor-count check.
+  It needs procfs and reports resident memory before and after.
 - `tcp` and `tcp6` check connect, accept, readiness with a 64-bit token,
   bidirectional data and half-close. `parallel` runs both on separate threads.
 - `udp` and `udp6` verify the sender address, port and reply payload.
   `dns` resolves `localhost`.
+- `clients` sends a unique byte per client to a shared server and checks
+  the echo, with 64 clients per transport and address family.
+- Run `./armcheck-demo pwait` in an ARM Linux guest with kernel 5.11 or
+  newer. This calls epoll_pwait2 directly. The user-mode emulators tested
+  here lack this call, so the regular TCP tests also exercise the fallback.
 
 ## External DNS and HTTPS
 

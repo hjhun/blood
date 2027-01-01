@@ -82,3 +82,13 @@ The armhf C probe measured 128 bytes for siginfo_t with si_pid at 12 and si_stat
 QEMU user mode has two limitations here. In a C control, 5.2 reported exit code 40 through waitid for a child that exited 42. Version 8.2 reported 42. Both versions returned success from posix_spawnp for a missing executable followed by child exit 127. Do not translate an ordinary exit 127 into ENOENT.
 
 For independent validation, QEMU system 8.2.2 booted Ubuntu's armhf Linux 6.8.0-31-generic with two Cortex-A7 CPUs, 256 MiB and BusyBox in an initramfs. The C controls returned the correct status (42), spawn error (2), and high-offset mapping bytes. The complete armfs and armproc examples passed with scrubbing on and caching off, including child stdin, stdout, stderr, environment replacement and inheritance, working directory, nonzero exit, signal termination, SIGUSR1 delivery, timeout, a deliberate exit 127, and repeated missing-program failures without descriptor growth. A monotonic sleep, wall time, two 513-byte random requests and loading libc, resolving and calling getpid, lookup failures and dlclose also passed. The random check exercises the OS API only.
+
+## Phase 3 validation
+
+### Unit 3A — contention and concurrent clients
+
+With BLOOD_THREADS=4, the pool ran eight batches of 16 jobs with 1,000 updates each. The mutex reached 128,000 and the atomic reached 4,295,095,295 from a starting value of 4,294,967,295. All 64 subsequent dedicated thread and channel exchanges completed. On the two-core Cortex-A7 Linux guest the descriptor count stayed at four. One measured run reported RSS of 2,359,296 bytes both before and after, while another grew by 131,072 bytes. The counts test bounded behavior during this workload and do not rule out slower leaks.
+
+The clients test completed 64 exchanges for each combination of IPv4 or IPv6 and TCP or UDP, with distinct payloads and one bound server per combination. Both user-mode 8.2 and the guest passed. The guest also passed direct epoll_pwait2. User-mode 8.2 failed that direct call and passed the ordinary poller tests with the fallback.
+
+The updated HTTPS client resolved two IPv4 and two IPv6 addresses for example.com, received HTTP 200 with 577 bytes and rejected the empty root set. External IPv6 routing was unavailable on the build host. The IPv6 loopback and DNS results cannot establish public IPv6 reachability.

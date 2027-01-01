@@ -2,4 +2,5 @@ Package {
     name: "armcheck"
     version: "0.1.0"
     entry: "armcheck.main"
+    ffi: Ffi {}
 }
