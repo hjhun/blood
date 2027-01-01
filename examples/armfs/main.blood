@@ -1,0 +1,104 @@
+namespace armfs
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    std.sys.Fs.create_dir_mode("armfs-test", 0o700)?
+    defer { try { std.sys.Fs.remove_tree("armfs-test")? } catch { std.sys.IoError { .. } => {} } }
+    let path = "armfs-test/item"
+    let fd = std.sys.Fs.open(path, .ReadWriteCreateNew)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let duplicate = try {
+        let dup = std.sys.Fs.open(path, .ReadWriteCreateNew)?
+        std.sys.Fs.close_quiet(move dup)
+        false
+    } catch {
+        std.sys.IoError { kind: .Exists, .. } => true
+        std.sys.IoError { .. } => false
+    }
+    if !duplicate { return 10 }
+    std.sys.Fs.symlink("item", "armfs-test/link")?
+    if std.sys.Fs.read_link("armfs-test/link")? != "item" { return 11 }
+    std.sys.Fs.remove("armfs-test/link")?
+    std.sys.Fs.write_all(fd, b"head")?
+    std.sys.Fs.sync(fd, .Stable)?
+    if std.sys.Fs.stat_fd(fd)?.len != 4 { return 1 }
+    std.sys.Stdio.write_out("create ok\n")?
+    std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?
+    let other = std.sys.Fs.open(path, .ReadWrite)?
+    defer std.sys.Fs.close_quiet(move other)
+    let blocked = try { std.os.flock(other, .ExclusiveNonBlocking)?; false } catch { std.os.Errno { code } => code == std.os.EAGAIN }
+    if !blocked { return 2 }
+    std.sys.Fs.lock(fd, .Unlock)?
+    std.sys.Fs.lock(other, .ExclusiveNonBlocking)?
+    std.sys.Fs.lock(other, .Unlock)?
+    std.sys.Stdio.write_out("lock ok\n")?
+    let at = 0x1_0001_0000u64
+    std.sys.Fs.lock(fd, .RangeExclusive { start: at, len: 4 })?
+    let conflict = try {
+        std.os.flock(other, .RangeTestExclusive { start: at, len: 4 })?
+        false
+    } catch { std.os.Errno { code } => code == std.os.EAGAIN }
+    if !conflict { return 12 }
+    std.sys.Fs.lock(fd, .RangeUnlock { start: at, len: 4 })?
+    std.sys.Fs.lock(other, .RangeTestExclusive { start: at, len: 4 })?
+    std.sys.Stdio.write_out("range lock ok\n")?
+    if std.sys.Fs.write_at(fd, at, b"tail")? != 4 || std.sys.Fs.stat(path)?.len != at + 4 { return 3 }
+    let got: [u8; 4] = [0; 4]
+    if fd.borrow().pread(mut got, at)? != 4 || !std.bytes.eq(got, b"tail") { return 4 }
+    std.sys.Stdio.write_out("sparse ok\n")?
+    let map = fd.borrow().mmap_ro_fd_at(at, 4)?
+    let ok = std.bytes.eq(map.view_of(), b"tail")
+    std.ReadMap.close(move map)?
+    if !ok { return 5 }
+    std.sys.Stdio.write_out("map ok\n")?
+    let too_big = try {
+        let large = fd.borrow().mmap_ro_fd_at(0, at)?
+        std.ReadMap.close(move large)?
+        0i32
+    } catch { std.os.Errno { code } => code }
+    std.sys.Stdio.write_out("oversize=$too_big\n")?
+    if too_big != std.os.ENOMEM { return 8 }
+    let ro_err = try {
+        let large = std.sys.Fs.mmap_shm_ro_fd(fd)?
+        std.SharedReadMap.close(move large)?
+        false
+    } catch { std.sys.IoError { kind, .. } => kind == std.sys.io_of(std.os.ENOMEM, "").kind, _ => ? }
+    let rw_err = try {
+        let large = std.sys.mmap_shm_rw_fd(fd)?
+        std.SharedReadWriteMap.close(move large)?
+        false
+    } catch { std.sys.IoError { kind, .. } => kind == std.sys.io_of(std.os.ENOMEM, "").kind, _ => ? }
+    if !ro_err || !rw_err { return 13 }
+    std.sys.Fs.truncate(fd, 4)?
+    let rw = std.sys.mmap_shm_rw_fd(fd)?
+    let handle = rw.handle()
+    let wrote = if handle.try_pin() is .Some(pin) {
+        let stored = pin.store_u32_le(0, 0x64636261)
+        std.SharedRwPin.release(move pin)
+        stored
+    } else { false }
+    std.SharedReadWriteMap.close(move rw)?
+    if !wrote || handle.is_open() { return 16 }
+    let ro = std.sys.Fs.mmap_shm_ro_fd(fd)?
+    let value = ro.load_u32_le(0)
+    std.SharedReadMap.close(move ro)?
+    if value != 0x64636261 { return 17 }
+    std.sys.Fs.rename(path, "armfs-test/moved")?
+    if std.sys.Fs.stat("armfs-test/moved")?.len != 4 || !std.bytes.eq(std.sys.Fs.read("armfs-test/moved")?.view_of(), b"abcd") { return 6 }
+    std.sys.Fs.remove("armfs-test/moved")?
+    if std.sys.Fs.list("armfs-test")?.len() != 0 { return 7 }
+    let count = std.sys.Fs.list("/proc/self/fd")?.len()
+    for i in 0..32 {
+        let missing = try {
+            let absent = std.sys.Fs.open(path, .Read)?
+            std.sys.Fs.close_quiet(move absent)
+            false
+        } catch {
+            std.sys.IoError { kind: .NotFound, .. } => true
+            std.sys.IoError { .. } => false
+        }
+        if !missing { return 14 }
+    }
+    if std.sys.Fs.list("/proc/self/fd")?.len() != count { return 15 }
+    std.sys.Stdio.write_out("armfs ok\n")?
+    0
+}

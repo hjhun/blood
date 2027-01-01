@@ -21,8 +21,8 @@ repo=$PWD
 work=$(mktemp -d)
 blood load --stage-only .
 blood build --dev blood.drive.main -o "$work/blood-new"
-cp -R std examples/armv7 examples/armcheck examples/armabi "$work/"
-echo 'Workspace { members: ["std", "armv7", "armcheck", "armabi"] }' > "$work/workspace.blood"
+cp -R std examples/armv7 examples/armcheck examples/armabi examples/armfs "$work/"
+echo 'Workspace { members: ["std", "armv7", "armcheck", "armabi", "armfs"] }' > "$work/workspace.blood"
 cd "$work"
 ```
 
@@ -84,6 +84,27 @@ field offsets even when the system call succeeds.
 Expect `armabi ok` after the flag, atomic operation and metadata checks.
 The records mode checks the UTC offset and sendmsg, writev and recvmsg on a local
 socket pair. It includes an empty writev and an invalid descriptor. It does not require kernel TLS offload.
+
+## Filesystem and large offsets
+
+Run the [filesystem check](../armfs/main.blood) in a fresh directory on a
+sparse-file-capable Linux filesystem with procfs and OFD locks. Use QEMU
+8.2 for this test. QEMU 5.2 returned data from 64 KiB for a mapping
+requested at 4 GiB + 64 KiB in both Blood and a C control.
+
+```sh
+./blood-new build armfs.main --target linux-armv7 -o ./armfs-demo
+(
+  set -e
+  cd "$(mktemp -d)"
+  BLOOD_RT_SCRUB=1 BLOOD_RT_NOCACHE=1 timeout 30s qemu-arm -cpu cortex-a7 \
+    -L "$ARM_ROOT/usr/arm-linux-gnueabihf" "$work/armfs-demo"
+  test ! -e armfs-test
+)
+```
+
+Expect `oversize=12` (ENOMEM) and `armfs ok`. A short mapping at a large
+file offset must succeed. Mapping the entire range must fail cleanly.
 
 ## Threads and loopback networking
 

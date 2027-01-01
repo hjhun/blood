@@ -117,6 +117,12 @@ priv fn rt_posix_errno(fallback: i32) -> i32 {
     }
 }
 
+/// Blood slices on a 32-bit target cannot span more than i32::MAX bytes.
+/// Reject the mapping before narrowing its size_t, keeping the full file offset.
+priv fn map_length_fits(bytes: u64, word: u64) -> bool {
+    word != 4 || bytes <= 0x7fff_ffff
+}
+
 /// Maps `bytes` of the file open as descriptor `fd`, starting at `offset`, as a read-only
 /// private view (`PROT_READ`, `MAP_PRIVATE`), failing `std.os.Errno` (`EBADF` for a closed or
 /// negative descriptor, `EINVAL` when `offset` exceeds `i64::MAX` (the largest signed `off_t`)
@@ -143,6 +149,8 @@ pub fn std.rt.read_map_raw_at(fd: i32, offset: u64, bytes: u64) -> (u64, u64) fa
         (addr, bytes)
     } else if std.os.target_os() == 3u8 {
         fail std.os.Errno { code: std.os.ENOSYS }
+    } else if !map_length_fits(bytes, std.mem.size_of<Box<u8>>()) {
+        fail std.os.Errno { code: std.os.ENOMEM }
     } else {
         provide { std.rt.RtSys } {
             let addr: u64 = std.rt.RtSys.mmap(0u64, bytes, std.rt.PROT_READ, std.rt.MAP_PRIVATE, fd, offset);
@@ -178,6 +186,8 @@ pub fn std.rt.read_map_shared_raw(fd: i32, bytes: u64) -> u64 fails { std.os.Err
         wfd_map_ro(fd, bytes)?
     } else if std.os.target_os() == 3u8 {
         fail std.os.Errno { code: std.os.ENOSYS }
+    } else if !map_length_fits(bytes, std.mem.size_of<Box<u8>>()) {
+        fail std.os.Errno { code: std.os.ENOMEM }
     } else {
         provide { std.rt.RtSys } {
             let addr: u64 = std.rt.RtSys.mmap(0u64, bytes, std.rt.PROT_READ, std.rt.MAP_SHARED, fd, 0u64);
@@ -204,6 +214,8 @@ pub fn std.rt.rw_map_shared_raw(fd: i32, bytes: u64) -> u64 fails { std.os.Errno
         0u64
     } else if std.os.target_os() == 2u8 || std.os.target_os() == 3u8 {
         fail std.os.Errno { code: std.os.ENOSYS }
+    } else if !map_length_fits(bytes, std.mem.size_of<Box<u8>>()) {
+        fail std.os.Errno { code: std.os.ENOMEM }
     } else {
         provide { std.rt.RtSys } {
             let addr: u64 = std.rt.RtSys.mmap(0u64, bytes, std.rt.PROT_READ | std.rt.PROT_WRITE, std.rt.MAP_SHARED, fd, 0u64);

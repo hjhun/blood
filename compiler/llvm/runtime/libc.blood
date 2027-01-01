@@ -63,6 +63,7 @@ pub fn target_c_symbol_alias(t: LlvmTarget, symbol: str) -> Option<str> {
             "fstatat" => .Some("__fstatat64_time64")
             "futimens" => .Some("__futimens64")
             "utimensat" => .Some("__utimensat64")
+            "fcntl" => .Some("fcntl64")
             "open" => .Some("open64")
             "openat" => .Some("openat64")
             "readdir" => .Some("readdir64")

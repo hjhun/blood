@@ -1,0 +1,5 @@
+Package {
+    name: "armfs"
+    entry: "armfs.main"
+    ffi: Ffi {}
+}

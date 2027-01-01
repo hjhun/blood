@@ -64,3 +64,13 @@ A small program reported 8,589,934,594 minor faults before this repair. The armh
 ### Phase 1 validation scope
 
 The compiler and standard library passed host type checking after the iovec changes. The basic example emitted LLVM IR for x86-64 Linux, AArch64 Linux and Wasm32-WASI. Only x86-64 Linux ran the native comparison here. The cross checks cover a glibc hard-float process under QEMU user mode. Kernel features, device memory pressure, child processes and network behavior require separate runtime tests in the following phases. Continue to check individual interfaces against the sysroot when those tests uncover discrepancies.
+
+## Phase 2 validation
+
+### Unit 2A — filesystem and mappings
+
+The armfs example uses a sparse file with a marker 4 GiB + 64 KiB from the start. On Cortex-A7 under QEMU 8.2, pread, pwrite and a four-byte mapping at that offset worked. A mapping spanning the whole range trapped with SIGILL in the size conversion. Private, shared read-only and shared writable mappings now return ENOMEM for lengths beyond the 32-bit slice limit. A small shared writable mapping was pinned, updated, released and read back through a separate mapping.
+
+Byte-range locking originally failed with EINVAL. A C control with the same flock64 record and position failed with fcntl and succeeded with fcntl64. The compiler now uses fcntl64 on armhf. The test verifies a second descriptor sees both the conflict and release. It also checks exclusive creation, symlink reading, synchronization, flock, truncation, renaming and removal. The descriptor count was unchanged across 32 failed opens. The runner should verify that the temporary directory was removed.
+
+QEMU 5.2 failed the large-offset mmap check. A standalone armhf C control wrote different four-byte markers at 64 KiB and 4 GiB + 64 KiB. Both QEMU versions traced the requested mmap2 page offset as 0x100010. Version 5.2 returned the low marker and 8.2 returned the high marker. Keep the full assertion and use 8.2 for this check. No physical device was available.

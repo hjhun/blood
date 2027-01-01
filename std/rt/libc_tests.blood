@@ -351,3 +351,13 @@ namespace std.sys
 priv fn std.assert_linux_uring_gate_off() {
     assert uring_try_setup(0, 1, 0) == -std.os.ENOSYS
 }
+
+namespace std.rt;
+
+test "32-bit map lengths stop at the slice limit without restricting 64-bit mappings" {
+    assert map_length_fits(0, 4)
+    assert map_length_fits(0x7fff_ffff, 4)
+    assert !map_length_fits(0x8000_0000, 4)
+    assert !map_length_fits(0x1_0001_0000, 4)
+    assert map_length_fits(0x1_0001_0000, 8)
+}
