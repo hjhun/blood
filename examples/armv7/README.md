@@ -17,6 +17,7 @@ workspace with this checkout's standard library. Using the bootstrap
 compiler's installed standard library would omit the ARMv7 runtime changes.
 
 ```sh
+repo=$PWD
 work=$(mktemp -d)
 blood load --stage-only .
 blood build --dev blood.drive.main -o "$work/blood-new"
@@ -86,12 +87,48 @@ On a device, run the same cases directly, for example
 - `udp` and `udp6` verify the sender address, port and reply payload.
   `dns` resolves `localhost`.
 
+## External DNS and HTTPS
+
+The [opt-in checks](../armhttps/main.blood) contact `example.com`. They need
+a working resolver, outbound HTTPS access, an accurate clock and a system
+CA bundle. They use Blood's **unaudited TLS 1.3 test backend**. Do not use
+this example in production.
+
+Run from the temporary workspace above. Keep the packages in a separate
+workspace so the offline examples stay independent of HTTP and TLS.
+
+```sh
+mkdir -p "$work/webtest/pkg"
+cp -R "$repo/std" "$repo/examples/armhttps" "$work/webtest/"
+for pkg in verify schedule html tls http; do
+  cp -R "$repo/pkg/$pkg" "$work/webtest/pkg/"
+done
+cd "$work/webtest"
+echo 'Workspace { members: ["std", "pkg/verify", "pkg/schedule", "pkg/html", "pkg/tls", "pkg/tls/io", "pkg/http", "armhttps"] }' > workspace.blood
+../blood-new build armhttps.main --target linux-armv7 -o ./armhttps-demo
+for mode in dns https untrusted; do
+  BLOOD_THREADS=4 timeout 40s qemu-arm -cpu cortex-a7 \
+    -L "$ARM_ROOT/usr/arm-linux-gnueabihf" ./armhttps-demo "$mode" || exit 1
+done
+cd "$work"
+```
+
+- `dns` prints the addresses returned by the system resolver. Addresses and
+  their order can change.
+- `https` requires HTTP 200 and the text `Example Domain` in the body.
+- `untrusted` repeats the request with an empty trust store and succeeds only
+  if the client rejects the certificate with `UnknownCa`.
+
+On an armhf device, run the three modes directly, for example
+`BLOOD_THREADS=4 timeout 40s ./armhttps-demo https`.
+
 ## Experimental scope
 
 Only executables and LLVM IR are supported. Library output, C records passed
 by value and native crash unwinding are unsupported. The checks above ran
 under QEMU user mode 5.2 and 8.2. Both exercised the `epoll_wait` fallback because
-QEMU returned `ENOSYS` for `epoll_pwait2`. Hardware, external DNS, TLS and
-non-loopback traffic remain unverified.
+QEMU returned `ENOSYS` for `epoll_pwait2`. The external test resolved both
+IPv4 and IPv6 addresses. HTTPS ran over IPv4. Physical ARM hardware and
+external IPv6 connections remain unverified.
 There is no native ARMv7 compiler distribution. This target excludes
 soft-float, musl and Android.

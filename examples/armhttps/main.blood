@@ -1,0 +1,40 @@
+/// Opt-in public network smoke test. Blood's TLS backend is unaudited and for testing only.
+namespace armhttps
+
+priv fn request(empty_roots: bool) -> u8 needs { http.Client, std.sys.Stdio } fails { std.sys.IoError } {
+    let req = http.ClientRequest.get("https://example.com/")
+    try {
+        let resp = http.Client.execute(req)?
+        std.sys.Stdio.write_out("HTTP ${resp.status} bytes=${resp.body.len()}\n")?
+        if !empty_roots && resp.status == 200 && resp.text()?.contains("Example Domain") { 0u8 } else { 1u8 }
+    } catch {
+        err: http.ClientError => {
+            if empty_roots && err is .Request { kind: .Tls { kind: .UnknownCa, .. }, .. } {
+                std.sys.Stdio.write_out("untrusted CA rejected\n")?
+                return 0
+            }
+            std.sys.Stdio.write_out("${err.describe()}\n")?
+            1u8
+        }
+        _ => ?
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Dns } fails { std.sys.IoError, std.sys.DnsError } {
+    let args = std.os.args()
+    if args.len() != 1 { return 2 }
+    match args[0] {
+        "dns" => {
+            let addrs = std.sys.Dns.resolve("example.com")?
+            if addrs.len() == 0 { return 1 }
+            for addr in addrs { std.sys.Stdio.write_out("example.com $addr\n")? }
+            0u8
+        }
+        "https" => provide { tls.Unaudited, http.Client.Host } { request(false)? }
+        "untrusted" => provide {
+            std.sys.Net.Live, std.sys.Clock.Live, std.sys.Poll.Live, std.sys.Random.Live,
+            std.tasks.PoolTasks, http.DnsLookup, std.sys.TlsRoots.Empty, tls.Unaudited, http.Client.Live
+        } { request(true)? }
+        _ => 2u8
+    }
+}
