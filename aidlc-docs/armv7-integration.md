@@ -110,3 +110,37 @@ The separate time64 mode passed on Cortex-A7 under user emulation with
 all three glibc versions. It verifies timestamp nanoseconds across the
 signed 32-bit seconds limit with a temporary file and the host filesystem.
 This result does not imply time64 support in the older guest kernels.
+
+## Phase 10 — existing targets
+
+The integrated compiler built the probes for linux-x64 and linux-arm64.
+Both returned `first/second env-ok 9801`, passed kernel file-range copy
+and passed threads, timeout, pool, stress, DNS, TCP and UDP on both IP
+families, parallel and clients. DNS here tests the loopback fixture.
+Linux x64 ran natively. Linux arm64 used QEMU user 8.2.
+
+The process suite passed natively on x64 and in a two-core QEMU arm64
+guest with CPU max, 512 MiB, Debian 6.1.0-50-arm64 and BusyBox. This
+includes loader calls, capture, waitid, pipes, cwd, signals, timeouts,
+exit 127 and eight missing executable errors with stable descriptors.
+Use the full guest for process semantics. User emulation can turn a
+failed exec into exit 127. A Cortex-A57 guest exited with SIGILL. The
+upstream linux-arm64 target already selects armv8.2-a+dotprod+lse in
+compiler/codegen/target_profile.blood.
+
+A separate argument-free WASI probe compiled and ran under Node WASI,
+printing `squares=9801`. The argument-dependent example built but exited
+2. The wasm entry in compiler/llvm/llvm_unit_entry.blood passes zero
+arguments in both revisions. No Windows or Apple runtime was exercised.
+
+The initial integrated check found a missing fourth prepare_function
+argument in compiler/llvm/inline_line_tests.blood, also present in
+9c9ea7bb after 29947d92. Commit cc6792bf passes TreMode.Accum in the test
+helper. The targeted inline line test passed. This independent correction
+is isolated at the start of the review series.
+
+The integrated `blood check compiler/ std/` passed. The default lint
+ratchet returned zero but explicitly refused the base due to the same TRE
+error. Its 1,098 shadow findings against an empty report cannot measure
+the change. For a controlled comparison use review/armv7-base, which
+differs from 9c9ea7bb by the one test argument.
