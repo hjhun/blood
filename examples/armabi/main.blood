@@ -2,6 +2,20 @@ namespace armabi
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Env, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
     let args = std.os.args()
+    if args.len() == 1 && args[0] == "time64" {
+        let path = "armabi-time64"
+        let fd = std.sys.Fs.open(path, .ReadWriteCreateNew)?
+        defer { let _ = try std.sys.Fs.remove(path) }
+        defer std.sys.Fs.close_quiet(move fd)
+        let boundary = std.time.Timestamp { ns: 2_147_483_648_123_456_789 }
+        let future = std.time.Timestamp { ns: 2_208_988_800_987_654_321 }
+        std.sys.Fs.set_times(path, .Omit, .At { value: boundary })?
+        if std.sys.Fs.stat_fd(fd)?.modified.ns != boundary.ns { return 3 }
+        std.sys.Fs.set_times_fd(fd, .Omit, .At { value: future })?
+        if std.sys.Fs.stat(path)?.modified.ns != future.ns { return 4 }
+        std.sys.Stdio.write_out("time64 ok\n")?
+        return 0
+    }
     if args.len() == 1 && args[0] == "records" {
         let offset = std.sys.Clock.zone_offset(std.time.Timestamp { ns: 0 })?
         if offset != -18000 || !message_records()? { return 1 }

@@ -63,6 +63,7 @@ jobs:
           touch -d '@1700000000.123456789' fixture
           run_arm "$WORK/armabi-demo"
           TZ=EST5 run_arm "$WORK/armabi-demo" records
+          run_arm "$WORK/armabi-demo" time64
           run_arm "$WORK/armfs-demo"
           for mode in threads timeout pool stress dns tcp tcp6 udp udp6 parallel clients; do
             run_arm "$WORK/armcheck-demo" "$mode"

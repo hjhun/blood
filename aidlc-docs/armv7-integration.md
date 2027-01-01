@@ -75,3 +75,38 @@ under a watchdog and report completion separately from launch.
 The revised pilot completed 11 rounds over 62 seconds with a post-network
 descriptor floor of five. The 24-hour run began in a fresh guest on
 2027-01-01 at 20:50 UTC. Completion and trends require the final log.
+
+## Phase 9 — compatibility
+
+The integrated binaries ran under QEMU system 8.2 on two virtual cores.
+Each line represents the combinations actually run. Kernels before 5.11
+exercise the fallback through the ordinary poller and omit direct epoll_pwait2.
+
+| Guest kernel | CPU | MiB | glibc | Tests passed per boot |
+| --- | --- | --- | --- | --- |
+| Debian 4.19.0-21-armmp | A7 | 256 | 2.34 | 16/16 |
+| Ubuntu 5.4.0-26-generic | A7 | 256 | 2.34 | 16/16 |
+| Debian 5.10.0-32-armmp | A7 | 256 | 2.34 | 16/16 |
+| Ubuntu 5.15.0-25-generic | A7 | 256 | 2.34 | 17/17 |
+| Debian 6.1.0-50-armmp | A7 | 64, 128, 256 | 2.36 | 17/17 |
+| Debian 6.1.0-50-armmp | A9 | 256 | 2.36 | 17/17 |
+| Ubuntu 6.8.0-31-generic | A15 | 256 | 2.39 | 17/17 |
+
+Both 5.4 and 5.15 initially timed out before the clock and random marker.
+On 5.15 strace showed zero available entropy, EAGAIN on a nonblocking
+getrandom and a subsequent blocking getrandom. Both passed with the
+matching virtio-rng.ko loaded in the guest and a QEMU virtio-rng-device
+backed by host /dev/urandom. The tests retained their original timeouts.
+
+QEMU user 8.2 passed the argument check, eleven armcheck modes and all
+three external modes with glibc 2.34 on Cortex-A8, Cortex-A8 without NEON
+and Cortex-A7 without NEON. Disable both NEON and VFP-D32 together.
+Cortex-A9 used 2.36 and Cortex-A15 used 2.39. The external probe used
+the Phase 7 compatibility build. Each got HTTP 200 with 577 bytes and
+rejected an empty trust store. Cortex-A5 is absent from this QEMU CPU
+list. Reducing guest RAM does not check every allocation failure path.
+
+The separate time64 mode passed on Cortex-A7 under user emulation with
+all three glibc versions. It verifies timestamp nanoseconds across the
+signed 32-bit seconds limit with a temporary file and the host filesystem.
+This result does not imply time64 support in the older guest kernels.

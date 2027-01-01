@@ -88,6 +88,11 @@ Expect `armabi ok` after the flag, atomic operation and metadata checks.
 The records mode checks the UTC offset and sendmsg, writev and recvmsg on a local
 socket pair. It includes an empty writev and an invalid descriptor. It does not require kernel TLS offload.
 
+Run `./armabi-demo time64` in a writable directory on an armhf system with
+a time64-capable kernel and nanosecond file timestamps. It creates its own
+file, sets timestamps at the 2038 boundary and in 2040 by path and descriptor,
+and reads them through the opposite interface. The system clock is unchanged.
+
 ## Filesystem and large offsets
 
 Run the [filesystem check](../armfs/main.blood) in a fresh directory on a
