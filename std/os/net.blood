@@ -632,6 +632,7 @@ priv fn net_errno_now() -> i32 {
 priv fn accept4_nr_for(arch: std.os.CpuArch) -> i64 {
     match arch {
         std.os.CpuArch.Aarch64 => 242,
+        .Armv7 => 366,
         std.os.CpuArch.X86_64 => 288,
     }
 }

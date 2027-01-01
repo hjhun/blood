@@ -68,6 +68,7 @@ priv fn libllvm_arch_for(
         }
     } else {
         match host_cpu {
+            .Armv7 => .Armv7
             .Aarch64 => .Aarch64
             .X86_64 => .X86_64
         }

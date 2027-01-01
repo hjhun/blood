@@ -66,7 +66,7 @@ pub const ENC_CSTR: str = "*"
 pub fn enc_bool(arch: std.os.CpuArch) -> str {
     match arch {
         std.os.CpuArch.Aarch64 => "B"
-        std.os.CpuArch.X86_64 => "c"
+        std.os.CpuArch.X86_64 | .Armv7 => "c"
     }
 }
 

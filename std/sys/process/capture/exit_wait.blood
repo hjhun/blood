@@ -23,7 +23,7 @@ priv const LINUX_SYS_PIDFD_OPEN: i64 = 434
 /// Private libc seam for Linux `pidfd_open(2)` via `syscall(2)` (MT-Safe kernel descriptor op).
 @target(os: "linux")
 priv shareable extern service PidfdSys {
-    fn pidfd_open(nr: i64, ...pid: i64, flags: i64) -> i64 fails { std.os.Errno } = "syscall"
+    fn pidfd_open(nr: i64, ...pid: i32, flags: u32) -> i64 fails { std.os.Errno } = "syscall"
 }
 
 /// Active state of a per-wait POSIX child-exit watcher.
@@ -169,7 +169,7 @@ priv fn proc_exit_pidfd_open_raw(pid: i32) -> Result<i64, i32> needs { PidfdSys 
         return .Err(std.os.ENOSYS)
     }
     try {
-        .Ok(PidfdSys.pidfd_open(LINUX_SYS_PIDFD_OPEN, pid.to_i64(), 0)?)
+        .Ok(PidfdSys.pidfd_open(LINUX_SYS_PIDFD_OPEN, pid, 0)?)
     } catch {
         std.os.Errno { code } => .Err(code),
     }

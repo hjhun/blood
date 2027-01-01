@@ -1,0 +1,7 @@
+Migration {
+    schema_version: 1
+    to: "2027.1.1"
+    rules: [
+        .Note { symbol: "std.os.CpuArch", message: "Handle the new Armv7 case in exhaustive CPU matches. Linux armhf uses the ARM EABI record layouts and syscall numbers.", origin: .Std }
+    ]
+}

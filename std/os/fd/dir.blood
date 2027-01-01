@@ -3,13 +3,13 @@
 namespace std;
 
 /// `O_NOFOLLOW` for the given OS and CPU: Darwin `256` (`0x100`), Linux `x86_64` `131072`
-/// (`0400000`), Linux `aarch64` `32768` (`0100000`).
+/// (`0400000`), Linux ARM `32768` (`0100000`).
 pub fn std.os.o_nofollow_for(is_linux: bool, arch: std.os.CpuArch) -> i32 {
     if !is_linux {
         256
     } else {
         match arch {
-            std.os.CpuArch.Aarch64 => 32768,
+            std.os.CpuArch.Aarch64 | .Armv7 => 32768,
             std.os.CpuArch.X86_64 => 131072,
         }
     }
@@ -22,13 +22,13 @@ pub fn std.os.o_nofollow() -> i32 {
 }
 
 /// `O_DIRECTORY` for the given OS and CPU: Darwin `1048576` (`0x100000`), Linux `x86_64`
-/// `65536` (`0200000`), Linux `aarch64` `16384` (`040000`).
+/// `65536` (`0200000`), Linux ARM `16384` (`040000`).
 pub fn std.os.o_directory_for(is_linux: bool, arch: std.os.CpuArch) -> i32 {
     if !is_linux {
         1048576
     } else {
         match arch {
-            std.os.CpuArch.Aarch64 => 16384,
+            std.os.CpuArch.Aarch64 | .Armv7 => 16384,
             std.os.CpuArch.X86_64 => 65536,
         }
     }
@@ -632,7 +632,7 @@ pub fn std.os.BorrowedDirFd.linux_fs_magic(dir: std.os.BorrowedDirFd) -> u64 nee
     let raw: i64 = dir.raw_fd().to_i64()
     let sfs: LinuxStatfsBuf = LinuxStatfsBuf { f_type: 0i64, rest: [0i64; 19] }
     retry_eintr<()>({ => try fstatfs_once(nr, raw, mut sfs) })?
-    sfs.f_type.to_u64()
+    if std.mem.size_of<Box<u8>>() == 4 { sfs.f_type.to_u64() & 0xffff_ffffu64 } else { sfs.f_type.to_u64() }
 }
 
 /// Queries Linux `fstatfs(2)` `f_type` magic for open directory `dir` (`0` on non-Linux).

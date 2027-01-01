@@ -873,6 +873,7 @@ priv fn posix_ucontext_sigmask_layout(is_linux: bool, arch: std.os.CpuArch) -> (
         match arch {
             std.os.CpuArch.X86_64 => (296u64, 128u64),
             std.os.CpuArch.Aarch64 => (40u64, 128u64),
+            .Armv7 => (104u64, 128u64),
         }
     }
 }
@@ -880,7 +881,10 @@ priv fn posix_ucontext_sigmask_layout(is_linux: bool, arch: std.os.CpuArch) -> (
 /// The POSIX probe: Linux or macOS headers, a row per constant, then a row per host `@repr(C)` struct.
 priv fn posix_abi_probe_source() -> str {
     let s: str = "/* generated from Blood's constants; a drift names itself */\n"
-    if std.os.linux() { s.push("#define _GNU_SOURCE\n") }
+    if std.os.linux() {
+        s.push("#define _GNU_SOURCE\n")
+        if std.os.host_cpu() is .Armv7 { s.push("#define _FILE_OFFSET_BITS 64\n#define _TIME_BITS 64\n") }
+    }
     s.push("#include <netdb.h>\n#include <stddef.h>\n#include <errno.h>\n#include <fcntl.h>\n#include <poll.h>\n#include <signal.h>\n")
     s.push("#include <spawn.h>\n#include <sys/file.h>\n#include <sys/ioctl.h>\n#include <sys/mman.h>\n")
     s.push("#include <sys/socket.h>\n#include <sys/stat.h>\n#include <sys/time.h>\n#include <sys/uio.h>\n#include <sys/un.h>\n#include <sys/utsname.h>\n#include <sys/wait.h>\n")
@@ -937,7 +941,7 @@ priv fn posix_abi_probe_source() -> str {
         s.push("#ifndef STATX_MODE\n#include <linux/stat.h>\n#endif\n")
         std.os.sys_abi_tests.row_u32(mut s, "STATX_MODE", std.os.STATX_MODE)
         std.os.sys_abi_tests.row_u32(mut s, "STATX_CTIME", std.os.STATX_CTIME)
-        let accept4_nr: i64 = match std.os.host_cpu() { std.os.CpuArch.Aarch64 => 242, std.os.CpuArch.X86_64 => 288 }
+        let accept4_nr: i64 = match std.os.host_cpu() { .Armv7 => 366, std.os.CpuArch.Aarch64 => 242, std.os.CpuArch.X86_64 => 288 }
         std.os.sys_abi_tests.row(mut s, "SYS_accept4", accept4_nr); std.os.sys_abi_tests.row(mut s, "MSG_NOSIGNAL", std.os.MSG_NOSIGNAL.to_i64()); std.os.sys_abi_tests.row(mut s, "MSG_MORE", std.os.MSG_MORE.to_i64())
         s.push("#ifdef SYS_pidfd_open\n")
         s.push("_Static_assert(SYS_pidfd_open == ${LINUX_SYS_PIDFD_OPEN}, ")
@@ -1316,6 +1320,10 @@ test "o_nofollow_for and o_directory_for match Darwin, Linux x86_64 and Linux aa
     assert std.os.o_directory_for(true, std.os.CpuArch.Aarch64) == 16384
     let lx: std.sys.StatLayout = std.sys.linux_stat_layout(std.os.CpuArch.X86_64)
     let la: std.sys.StatLayout = std.sys.linux_stat_layout(std.os.CpuArch.Aarch64)
+    let arm = std.sys.linux_stat_layout(.Armv7)
+    assert arm.mode_at * 8 == 16 && arm.nlink_at * 8 + arm.nlink_shift / 8 == 20
+    assert arm.size_at * 8 == 40 && arm.blocks_at * 8 == 56
+    assert arm.atime_at * 8 == 64 && arm.mtime_at * 8 == 80 && arm.ctime_at * 8 == 96
     assert lx.nlink_at * 8 + lx.nlink_shift / 8 == 16 && lx.nlink_mask == 0xffffffffffffffffu64
     assert la.nlink_at * 8 + la.nlink_shift / 8 == 20 && la.nlink_mask == 0xffffffffu64
     assert lx.rdev_at * 8 == 40 && lx.rdev_mask == 0xffffffffffffffffu64

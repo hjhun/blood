@@ -1,0 +1,33 @@
+namespace armabi
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    let arch = std.os.host_cpu()
+    if !(arch is .Armv7) || std.os.host_arch_raw() != .Some(.Armv7) { return 1 }
+    let nofollow = std.os.o_nofollow()
+    let directory = std.os.o_directory()
+    let ep = std.os.host_epoll_layout()
+    std.sys.Stdio.write_out("nofollow=$nofollow directory=$directory epoll=${ep.stride}/${ep.data_at}\n")?
+    let counter = std.sync.Atomic.new<u64>(0xffff_ffffu64)
+    let prev = counter.fetch_add(2u64, .SeqCst)
+    let (seen, swapped) = counter.compare_exchange(0x1_0000_0001u64, 17u64, .SeqCst, .SeqCst)
+    if prev != 0xffff_ffffu64 || !swapped || seen != 0x1_0000_0001u64 || counter.load(.SeqCst) != 17 { return 1 }
+    std.sys.Stdio.write_out("atomics ok\n")?
+    let info = std.sys.Fs.stat("fixture")?
+    std.sys.Stdio.write_out("size=${info.len} inode=${info.inode} time=${info.modified.ns}\n")?
+    if info.len != 6 || !(info.kind is .File) || info.modified.ns != 1_700_000_000_123_456_789 { return 1 }
+    if nofollow != 32768 || directory != 16384 || ep.stride != 4 || ep.data_at != 2 { return 1 }
+    let dir = std.os.DirFd.open_dir(".")?
+    defer std.os.DirFd.close_quiet(move dir)
+    let st = dir.fstatat("fixture", 0)?
+    if std.sys.stat_size(st) != 6 || std.sys.stat_ino(st) != info.inode { return 1 }
+    let found = for entry in std.sys.Fs.list(".")? { if entry.name == "fixture" { break true } } else { false }
+    if !found { return 1 }
+    let proc_dir = std.os.DirFd.open_dir("/proc")?
+    defer std.os.DirFd.close_quiet(move proc_dir)
+    if proc_dir.linux_fs_magic()? != 0x9fa0 { return 1 }
+    let sx = std.os.zero_statx()
+    dir.statx_self(std.os.STATX_INO, mut sx)?
+    if sx.ino != std.sys.Fs.stat(".")?.inode { return 1 }
+    std.sys.Stdio.write_out("armabi ok\n")?
+    0
+}

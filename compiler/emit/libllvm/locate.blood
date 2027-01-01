@@ -344,6 +344,7 @@ priv fn libllvm_mac_expected_cputype(arch: Option<std.os.CpuArch>) -> Option<u32
     match arch {
         .Some(.X86_64) => .Some(binfmt.CPU_TYPE_X86_64),
         .Some(.Aarch64) => .Some(binfmt.CPU_TYPE_ARM64),
+        .Some(.Armv7) => .None,
         .None => .None,
     }
 }
@@ -443,6 +444,7 @@ priv fn libllvm_linux_search_in(
     let expected = match arch {
         .Some(.X86_64) => binfmt.EM_X86_64,
         .Some(.Aarch64) => binfmt.EM_AARCH64,
+        .Some(.Armv7) => return .None,
         .None => return .None,
     }
     let flags = std.os.O_RDONLY | std.os.O_NONBLOCK

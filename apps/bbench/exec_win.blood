@@ -273,7 +273,7 @@ pub shareable extern service BenchWaitSys {
     @target(os: "linux")
     priv fn linux_ptrace(req: i32, ...pid: i32, addr: u64, data: u64) -> i64 = "ptrace";
     @target(os: "linux")
-    priv fn linux_sched_affinity_sys(nr: i64, ...pid: i64, cpusetsize: u64, mut mask: LinuxCpuSet) -> i64 fails { std.os.Errno } = "syscall";
+    priv fn linux_sched_affinity_sys(nr: i64, ...pid: i32, cpusetsize: u32, mut mask: LinuxCpuSet) -> i64 fails { std.os.Errno } = "syscall";
 }
 
 /// Linux `cpu_set_t` byte length (`CPU_SETSIZE / 8 = 128`).
@@ -306,6 +306,7 @@ priv fn linux_sched_affinity_nr_for(arch: Option<std.os.CpuArch>, op: AffinityOp
             .Get => 204i64,
             .Set => 203i64,
         }),
+        .Some(.Armv7) => .Some(match op { .Get => 242i64, .Set => 241i64 }),
         .Some(.Aarch64) => .Some(match op {
             .Get => 123i64,
             .Set => 122i64,
@@ -328,7 +329,7 @@ priv fn linux_sched_getaffinity_128(pid: i64, mut mask: LinuxCpuSet) -> Result<(
             return .Err(std.os.ENOSYS)
         }
         try {
-            let _ = BenchWaitSys.linux_sched_affinity_sys(nr, pid, LINUX_CPU_SET_BYTES, mut mask)?
+            let _ = BenchWaitSys.linux_sched_affinity_sys(nr, pid.to_i32(), LINUX_CPU_SET_BYTES.to_u32(), mut mask)?
             .Ok(())
         } catch {
             std.os.Errno { code } => .Err(code),
@@ -351,7 +352,7 @@ priv fn linux_sched_setaffinity_128(pid: i64, mut mask: LinuxCpuSet) -> Result<(
             return .Err(std.os.ENOSYS)
         }
         try {
-            let _ = BenchWaitSys.linux_sched_affinity_sys(nr, pid, LINUX_CPU_SET_BYTES, mut mask)?
+            let _ = BenchWaitSys.linux_sched_affinity_sys(nr, pid.to_i32(), LINUX_CPU_SET_BYTES.to_u32(), mut mask)?
             .Ok(())
         } catch {
             std.os.Errno { code } => .Err(code),
@@ -742,6 +743,7 @@ priv fn win_detect_host_info() -> HostInfo needs { std.sys.Env, BenchWaitSys } {
         "aarch64"
     } else {
         match std.os.host_cpu() {
+            .Armv7 => "armv7l",
             .X86_64 => "x86_64",
             .Aarch64 => "aarch64",
         }

@@ -98,6 +98,7 @@ pub struct WaitBudget { priv rem: u64, priv last_now: u64, priv stalled_retries:
 pub fn linux_futex_nr(arch: std.os.CpuArch) -> i64 {
     match arch {
         std.os.CpuArch.Aarch64 => 98i64,
+        .Armv7 => 240i64,
         std.os.CpuArch.X86_64 => 202i64,
     }
 }
@@ -111,9 +112,10 @@ pub fn linux_futex_nr_opt(arch: Option<std.os.CpuArch>) -> Option<i64> {
     }
 }
 
-/// Maps a cached `std.rt.host_cpu_word()` (`1` = `x86_64`, `2` = `aarch64`) to Linux `SYS_futex`.
+/// Maps a cached `std.rt.host_cpu_word()` (`1` = `x86_64`, `2` = `aarch64`, `3` = `armv7l`) to Linux `SYS_futex`.
 /// Any other value (including `0` uncached) returns `None`.
 pub fn linux_futex_nr_from_word(word: u64) -> Option<i64> {
+    if word == 3u64 { return .Some(240i64) }
     if word == 2u64 {
         Option<i64>.Some(98i64)
     } else if word == 1u64 {
@@ -387,6 +389,19 @@ priv fn fallback_sleep_ns(ns: u64) {
     }
 }
 
+/// Marshal one raw wait using the kernel's native long width. The caller bounds
+/// relative seconds to INT32_MAX on all Linux targets.
+@overflow(trap)
+priv fn linux_wait_syscall(nr: i64, addr: u64, op: i32, expected: u32, ts: std.os.Timespec) -> i64 needs { WaitSys } {
+    if std.mem.size_of<Box<u8>>() == 4 {
+        let timeout = FutexTimespec32 { sec: ts.sec.to_i32(), nsec: ts.nsec.to_i32() }
+        WaitSys.futex_wait32(nr.to_i32(), addr.to_u32(), op, expected, mut timeout, 0u32, 0u32).to_i64()
+    } else {
+        let timeout = ts
+        WaitSys.futex_wait(nr, addr, op, expected, mut timeout, 0u64, 0u32)
+    }
+}
+
 /// Issues one platform-native timed wait for `chunk_ns > 0` nanoseconds, a slice from
 /// [[native_wait_chunk_ns]], returning its classified outcome.
 @overflow(trap)
@@ -406,19 +421,10 @@ priv fn native_wait_once(addr: u64, expected: u32, chunk_ns: u64) -> WaitOutcome
     } else if std.os.linux() {
         let sec: i64 = (chunk_ns / 1_000_000_000u64).to_i64();
         let nsec: i64 = (chunk_ns % 1_000_000_000u64).to_i64();
-        let rc: i64 = if std.mem.size_of<Box<u8>>() == 4 {
-            let ts = FutexTimespec32 { sec: sec.to_i32(), nsec: nsec.to_i32() }
-            let status = provide { WaitSys } {
-                WaitSys.futex_wait32(240i32, addr.to_u32(), FUTEX_WAIT_PRIVATE, expected, mut ts, 0u32, 0u32)
-            }
-            status.to_i64()
-        } else {
-            let nr = resolve_linux_futex_nr() ?? return WaitOutcome.Unsupported
-            let ts = std.os.Timespec { sec, nsec }
-            provide { WaitSys } {
-                WaitSys.futex_wait(nr, addr, FUTEX_WAIT_PRIVATE, expected, mut ts, 0u64, 0u32)
-            }
-        };
+        let nr = resolve_linux_futex_nr() ?? return WaitOutcome.Unsupported
+        let rc = provide { WaitSys } {
+            linux_wait_syscall(nr, addr, FUTEX_WAIT_PRIVATE, expected, std.os.Timespec { sec, nsec })
+        }
         let err: i32 = if rc == -1i64 { rt_posix_errno(0i32) } else { 0i32 };
         classify_linux_futex_wait(rc, err)
     } else if std.os.target_os() == 1u8 {

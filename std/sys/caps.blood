@@ -222,6 +222,7 @@ priv fn probe_uring_flags(flags: u32) -> std.sys.CapState {
 priv fn linux_membarrier_nr() -> Option<i64> {
     match std.os.host_arch_raw() {
         .Some(std.os.CpuArch.Aarch64) => Option.Some(283i64),
+        .Some(.Armv7) => .Some(389i64),
         .Some(std.os.CpuArch.X86_64) => Option.Some(324i64),
         .None => Option.None,
     }

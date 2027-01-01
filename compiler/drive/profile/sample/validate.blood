@@ -336,6 +336,7 @@ pub fn prof_sample_fmt_io_error(tool: str, err: std.sys.IoError) -> str {
 
 priv fn psamp_host_atos_arch() -> str {
     match std.os.host_cpu() {
+        .Armv7 => "armv7l"
         std.os.CpuArch.Aarch64 => "arm64"
         std.os.CpuArch.X86_64 => "x86_64"
     }

@@ -21,6 +21,7 @@ priv fn sd_run(prog: str, args: Vec<str>) -> std.sys.Output needs { std.os.Libc 
 /// The `atos -arch` spelling of the running CPU, read at run time so an x86_64 Mac is not told arm64.
 priv fn sd_host_arch() -> str {
     match std.os.host_cpu() {
+        .Armv7 => "armv7",
         std.os.CpuArch.Aarch64 => "arm64",
         std.os.CpuArch.X86_64 => "x86_64",
     }

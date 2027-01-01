@@ -594,6 +594,7 @@ priv fn unix_detect_host_info() -> HostInfo needs { std.sys.Fs, std.os.Libc } {
         arch_raw
     } else {
         match std.os.host_cpu() {
+            .Armv7 => "armv7l",
             .X86_64 => "x86_64",
             .Aarch64 => "aarch64",
         }
@@ -605,6 +606,7 @@ priv fn unix_detect_host_info() -> HostInfo needs { std.sys.Fs, std.os.Libc } {
         if parsed.len > 0 { parsed } else { "Linux $arch_name" }
     } else {
         match std.os.host_cpu() {
+            .Armv7 => "ARMv7",
             .Aarch64 => "Apple Silicon (arm64)",
             .X86_64 => "Apple x86_64",
         }

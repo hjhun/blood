@@ -89,6 +89,7 @@ priv const AMD_ZEN4_DISPATCH_WIDTH: u8 = 6u8;
 priv const PERF_FLAG_FD_CLOEXEC: u64 = 8u64;
 priv const SYS_PERF_EVENT_OPEN_X86_64: i64 = 298i64;
 priv const SYS_PERF_EVENT_OPEN_AARCH64: i64 = 241i64;
+priv const SYS_PERF_EVENT_OPEN_ARMV7: i64 = 364i64;
 priv const SLOT_NONE: u8 = 255u8;
 
 /// `getrusage(2)` constants shared by LP64 Linux (x86_64, aarch64) and macOS (arm64, x86_64).
@@ -272,10 +273,10 @@ priv shareable extern service PerfSys {
     priv fn perf_event_open(
         nr: i64,
         ...mut attr: PerfEventAttr,
-        pid: i64,
-        cpu: i64,
-        group_fd: i64,
-        flags: u64,
+        pid: i32,
+        cpu: i32,
+        group_fd: i32,
+        flags: std.ffi.CULong,
     ) -> i64 = "syscall";
     priv fn read_count(fd: i32, mut out: PerfCount, len: u64) -> i64 fails { std.os.Errno } = "read";
     priv fn read_scaled(fd: i32, mut out: PerfScaledCount, len: u64) -> i64 fails { std.os.Errno } = "read";
@@ -826,10 +827,10 @@ priv fn perf_open_event(config: u64, group_fd: i32, read_format: u64) -> i32 {
 @overflow(trap)
 priv fn perf_open_typed(kind: u32, config: u64, group_fd: i32, read_format: u64, flags: u64) -> i32 {
     if !std.os.linux() { return -1i32 }
-    let nr: i64 = match std.os.host_cpu() { std.os.CpuArch.X86_64 => SYS_PERF_EVENT_OPEN_X86_64, std.os.CpuArch.Aarch64 => SYS_PERF_EVENT_OPEN_AARCH64 }
+    let nr: i64 = match std.os.host_cpu() { std.os.CpuArch.X86_64 => SYS_PERF_EVENT_OPEN_X86_64, std.os.CpuArch.Aarch64 => SYS_PERF_EVENT_OPEN_AARCH64, .Armv7 => SYS_PERF_EVENT_OPEN_ARMV7 }
     let attr: PerfEventAttr = PerfEventAttr { kind, size: PERF_ATTR_SIZE_VER0, config, sample_period: 0u64, sample_type: 0u64, read_format, flags, wakeup_events: 0u32, bp_type: 0u32, config1: 0u64 }
     let rc: i64 = provide { PerfSys } {
-        PerfSys.perf_event_open(nr, mut attr, 0i64, -1i64, group_fd.to_i64(), PERF_FLAG_FD_CLOEXEC)
+        PerfSys.perf_event_open(nr, mut attr, 0, -1, group_fd, std.ffi.CULong.from_u64(PERF_FLAG_FD_CLOEXEC))
     }
     if rc < 0i64 || rc > 2147483647i64 {
         -1i32
@@ -1938,9 +1939,9 @@ priv fn perf_sampler_open(pid: i32, freq_hz: u64, ring_pages: u64) -> Option<std
     let data_bytes: u64 = match mul_checked_u64(pages, pg_u) { .Some(value) => value, .None => return .None }
     let total: u64 = match mul_checked_u64(pages + 1u64, pg_u) { .Some(value) => value, .None => return .None }
     let freq: u64 = perf_clamp_freq(freq_hz)
-    let nr: i64 = match std.os.host_cpu() { std.os.CpuArch.X86_64 => SYS_PERF_EVENT_OPEN_X86_64, std.os.CpuArch.Aarch64 => SYS_PERF_EVENT_OPEN_AARCH64 }
+    let nr: i64 = match std.os.host_cpu() { std.os.CpuArch.X86_64 => SYS_PERF_EVENT_OPEN_X86_64, std.os.CpuArch.Aarch64 => SYS_PERF_EVENT_OPEN_AARCH64, .Armv7 => SYS_PERF_EVENT_OPEN_ARMV7 }
     let attr: PerfEventAttr = PerfEventAttr { kind: PERF_TYPE_HARDWARE, size: PERF_ATTR_SIZE_VER0, config: PERF_COUNT_HW_CPU_CYCLES, sample_period: freq, sample_type: PERF_SAMPLE_IP | PERF_SAMPLE_CALLCHAIN, read_format: 0u64, flags: PERF_ATTR_SAMPLE_FLAGS, wakeup_events: PERF_WAKEUP_WATERMARK, bp_type: 0u32, config1: 0u64 }
-    let rc: i64 = provide { PerfSys } { PerfSys.perf_event_open(nr, mut attr, pid.to_i64(), -1i64, -1i64, PERF_FLAG_FD_CLOEXEC) }
+    let rc: i64 = provide { PerfSys } { PerfSys.perf_event_open(nr, mut attr, pid, -1, -1, std.ffi.CULong.from_u64(PERF_FLAG_FD_CLOEXEC)) }
     if rc < 0i64 || rc > 2147483647i64 { return .None }
     let fd: i32 = rc.to_i32()
     let base: u64 = provide { PerfSys } { PerfSys.mmap(0u64, total, std.rt.PROT_READ | std.rt.PROT_WRITE, PERF_MAP_SHARED, fd, 0u64) }

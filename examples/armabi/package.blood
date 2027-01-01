@@ -1,0 +1,5 @@
+Package {
+    name: "armabi"
+    entry: "armabi.main"
+    ffi: Ffi {}
+}

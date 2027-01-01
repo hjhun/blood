@@ -154,3 +154,17 @@ test "Linux epoll refuses EVFILT_TIMER changes: deadlines live in std.sys.TimerH
         }
     }
 }
+
+test "ARM Linux CPU names select the padded EABI epoll record and ARM open flags" {
+    for name in ["armv7l", "armv8l"] {
+        assert std.os.machine_arch(name) == .Some(.Armv7)
+        assert std.os.uts_arch(machine_name(name)) == .Some(.Armv7)
+    }
+    let layout = std.os.epoll_layout(.Armv7)
+    assert layout.stride == 4 && layout.data_at == 2
+    let token = 0x1234_5678_abcd_ef01u64
+    let entry = std.os.ep_entry_for(.Armv7, 1, token)
+    assert std.os.ep_event_data_in(entry.words, layout, 0) == token
+    assert std.os.o_nofollow_for(true, .Armv7) == 32768
+    assert std.os.o_directory_for(true, .Armv7) == 16384
+}

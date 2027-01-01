@@ -23,9 +23,9 @@ namespace std.sys;
 
 @target(os = "linux")
 priv shareable extern service UringSys {
-    fn setup(nr: i64, ...entries: u32, params_addr: u64) -> i64 fails { std.os.Errno } = "syscall";
-    fn enter(nr: i64, ...fd: u32, to_submit: u32, min_complete: u32, flags: u32, sig: u64, sigsz: u64) -> i64 fails { std.os.Errno } = "syscall";
-    fn reg(nr: i64, ...fd: u32, opcode: u32, arg_addr: u64, nr_args: u32) -> i64 fails { std.os.Errno } = "syscall";
+    fn setup(nr: i64, ...entries: u32, params_addr: std.ffi.CSize) -> i64 fails { std.os.Errno } = "syscall";
+    fn enter(nr: i64, ...fd: u32, to_submit: u32, min_complete: u32, flags: u32, sig: std.ffi.CSize, sigsz: std.ffi.CSize) -> i64 fails { std.os.Errno } = "syscall";
+    fn reg(nr: i64, ...fd: u32, opcode: u32, arg_addr: std.ffi.CSize, nr_args: u32) -> i64 fails { std.os.Errno } = "syscall";
     fn mmap(hint: u64, bytes: u64, prot: i32, flags: i32, fd: i32, off: u64) -> u64 = "mmap";
     fn munmap(addr: u64, bytes: u64) -> i32 = "munmap";
     fn shutdown(fd: i32, how: i32) -> i32 = "shutdown";
@@ -545,7 +545,7 @@ priv fn uring_try_setup(params_addr: u64, sq_entries: u32, flags: u32) -> i32 {
     uring_store_u32(params_addr, 8u64, flags);
     provide { UringSys } {
         try {
-            UringSys.setup(URING_SYS_SETUP, sq_entries, params_addr)?.to_i32()
+            UringSys.setup(URING_SYS_SETUP, sq_entries, std.ffi.CSize.from_u64(params_addr))?.to_i32()
         } catch {
             std.os.Errno { code } => -code,
         }
@@ -582,7 +582,7 @@ priv fn uring_reg_pbuf(fd: i32, opcode: u32, reg: u64) -> i32 {
     if !std.os.linux() { return std.os.EINVAL }
     provide { UringSys } {
         try {
-            let _ = UringSys.reg(URING_SYS_REGISTER, fd.to_u32(), opcode, reg, 1u32)?;
+            let _ = UringSys.reg(URING_SYS_REGISTER, fd.to_u32(), opcode, std.ffi.CSize.from_u64(reg), 1u32)?;
             0i32
         } catch {
             std.os.Errno { code } => code,
@@ -989,7 +989,7 @@ priv fn std.sys.Uring.sync_cancel_once(u: std.sys.Uring, addr: u64, flags: u32, 
     uring_store_u64(sc, 24u64, timeout_ns % 1_000_000_000u64);
     provide { UringSys } {
         try {
-            UringSys.reg(URING_SYS_REGISTER, u.fd.to_u32(), URING_REG_SYNC_CANCEL, sc, 1u32)?.to_i32()
+            UringSys.reg(URING_SYS_REGISTER, u.fd.to_u32(), URING_REG_SYNC_CANCEL, std.ffi.CSize.from_u64(sc), 1u32)?.to_i32()
         } catch {
             std.os.Errno { code } => -code,
         }
@@ -1009,7 +1009,7 @@ priv fn std.sys.Uring.flush_cq_events(mut u: std.sys.Uring) -> i32 {
         let got: i32 = provide { UringSys } {
             try {
                 UringSys.enter(
-                    URING_SYS_ENTER, u.fd.to_u32(), 0, 0, enter_flags, 0, 0,
+                    URING_SYS_ENTER, u.fd.to_u32(), 0, 0, enter_flags, std.ffi.CSize.from_u64(0), std.ffi.CSize.from_u64(0),
                 )?.to_i32()
             } catch {
                 std.os.Errno { code } => -code,
@@ -1678,7 +1678,7 @@ priv fn std.sys.Uring.enter_once(mut u: std.sys.Uring, to_submit: u32, min_compl
     }
     let got: i32 = provide { UringSys } {
         try {
-            UringSys.enter(URING_SYS_ENTER, u.fd.to_u32(), to_submit, min_complete, enter_flags, arg_addr, arg_sz)?.to_i32()
+            UringSys.enter(URING_SYS_ENTER, u.fd.to_u32(), to_submit, min_complete, enter_flags, std.ffi.CSize.from_u64(arg_addr), std.ffi.CSize.from_u64(arg_sz))?.to_i32()
         } catch {
             std.os.Errno { code } => -code,
         }

@@ -1,0 +1,38 @@
+# ARMv7 Linux stabilization
+
+## Inception
+
+Build on x86-64 Linux for little-endian ARMv7-A, glibc 2.34 or newer and hard-float EABI. Start from `da12d1c` on `feat/linux-armv7`. The [initial port](armv7.md) established cross compilation, basic I/O, worker threads, loopback sockets and verified HTTPS. Retain the existing x86-64, AArch64 and WebAssembly backends. Keep the native ARM compiler as a separate project. Upstream submission needs the owner's approval.
+
+## Construction and validation plan
+
+| Phase | Deliverable | Acceptance evidence |
+| --- | --- | --- |
+| 1 | Inventory ILP32 assumptions across code generation, libc and kernel interfaces. Correct CPU dispatch, syscall arguments, record alignment, pointer widths and atomic operations. | Compare with the armhf sysroot and emitted IR. Reproduce faults under QEMU, rerun on fixed binaries, exercise other targets. |
+| 2 | Exercise file and directory lifecycle, metadata, locking, large files, mapping, spawn, pipes, environment, signals, timers, random bytes and dynamic loading. | Check actual results and errors, including cleanup after failures. |
+| 3 | Stress mutexes, atomics, channels and worker pools. Run concurrent TCP and UDP, epoll, HTTP/1.1, HTTP/2, WebSocket and TLS checks. Assess the official TLS backend. | Bound each run, measure descriptor and memory usage, check certificate rejection. Track external IPv6 and epoll_pwait2 separately. |
+| 4 | Run Cortex-A7, A9 and A15 with 256, 512 and 1024 MiB constraints. Measure binary size, memory and runtime. | Record CPU, actual limits, metrics and command lines. Keep physical hardware results separate. |
+| 5 | Make the build and regression suite repeatable in GitHub Actions. | Check reproducibility, matrix results, support table, outstanding limitations and upstream readiness. |
+
+Commit verified changes per unit. Record unavailable hardware and environmental dependencies here and continue independent work. A passed fallback does not verify the primary path.
+
+## Phase 1 investigation
+
+The armhf sysroot uses four-byte pointers and longs. With `_FILE_OFFSET_BITS=64` and `_TIME_BITS=64`, a compiled C layout probe under Cortex-A7 reported eight-byte offsets and seconds, 16-byte timespecs and a 112-byte stat record. The fields for size, blocks and the three timestamps start at 40, 56, 64, 80 and 96 bytes. A native dirent64 has a 19-byte prefix. The compiler reports lock-free aligned 64-bit atomics. The C probe only establishes expected values. The Blood program must match them independently.
+
+The initial runtime mapped unrecognized CPUs to x86-64. This selects incorrect file flags and syscall numbers even if a kernel knows how to run ARM EABI. Select the process ABI before consulting the kernel's machine string.
+
+| Interface | ARM EABI number from asm/unistd-eabi.h | Risk to check |
+| --- | --- | --- |
+| fstatfs, getdents64, statx, renameat2 | 100, 217, 397, 382 | Register width, file layout, fallback behavior |
+| futex, accept4, epoll_pwait2 | 240, 366, 441 | Relative time32, glibc dispatch, kernel time64 |
+| perf_event_open, membarrier | 364, 389 | Architecture selection and argument widths |
+| io_uring_setup, enter, register, pidfd_open | 425, 426, 427, 434 | Variadic pointer and integer widths |
+
+### Unit 1A — architecture and file ABI
+
+Before the change a six-byte fixture appeared to contain 34,359,742,464 bytes and its modification time was zero. `O_NOFOLLOW` was 131072 (ARM's `O_LARGEFILE`) and `O_DIRECTORY` was 65536. After the change, QEMU user mode on Cortex-A7 reported 6 bytes, 1700000000123456789 ns, and flags 32768 and 16384. The same run checked inode identity through fstatat and statx, listed a directory with getdents64, recognized procfs with fstatfs, and exercised 64-bit atomic fetch-add and compare-exchange across a 32-bit carry.
+
+The runtime now distinguishes Armv7 in CpuArch. A 32-bit Linux process takes the ARM EABI path before reading host metadata. Raw Linux syscall wrappers use kernel integer widths and target-sized pointer words. The compiler selects the glibc time64 and large-file symbols and narrows native sizes, pointers and signed results at the C call boundary.
+
+Open checks include vectored I/O and message headers, signal and process records, file mappings with large offsets, dynamic loading and any remaining 64-bit assumptions. The syscall inventory records the expected interface, not a claim that every kernel facility is available in QEMU.

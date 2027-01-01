@@ -458,3 +458,34 @@ test "ARMv7 narrows pthread and socket ABI words without changing wasm imports" 
         assert c_b32_narrow_for(.Wasm32Unknown, sym, n) is .None
     }
 }
+
+test "ARMv7 glibc uses large files and time64 for file metadata and directory entries" {
+    for (name, abi) in [
+        ("stat", "__stat64_time64"), ("lstat", "__lstat64_time64"),
+        ("fstat", "__fstat64_time64"), ("fstatat", "__fstatat64_time64"),
+        ("futimens", "__futimens64"), ("utimensat", "__utimensat64"),
+        ("open", "open64"), ("openat", "openat64"), ("readdir", "readdir64"),
+        ("ftruncate", "ftruncate64"), ("lseek", "lseek64"), ("truncate", "truncate64"),
+    ] {
+        assert target_c_symbol_alias(.Armv7Linux, name) == .Some(abi.clone())
+        assert target_c_symbol_alias(.Aarch64Linux, name) is .None
+        assert target_c_symbol_alias(.X86_64Linux, name) is .None
+        assert target_c_symbol_alias(.Wasm32Wasi, name) is .None
+    }
+}
+
+test "ARM EABI file mappings keep the full offset and pointer returns use native width" {
+    let .Some(mapping) = c_b32_narrow_for(.Armv7Linux, "mmap", 6) else { assert false; return }
+    assert target_c_symbol_alias(.Armv7Linux, "mmap") == .Some("mmap64")
+    assert c_b32_arg(mapping, 1) is .Some(CB32Arg.Size)
+    assert c_b32_arg(mapping, 5) is .None
+    assert mapping.ret is .Some(CB32Word.MapPtr)
+    for sym in ["getcwd", "dlopen", "localtime_r"] {
+        let .Some(nw) = c_b32_narrow_for(.Armv7Linux, sym, 2) else { assert false; return }
+        assert nw.ret is .Some(CB32Word.Ptr)
+    }
+    for sym in ["writev", "readlink", "sendmsg", "recvmsg"] {
+        let .Some(nw) = c_b32_narrow_for(.Armv7Linux, sym, 3) else { assert false; return }
+        assert nw.ret is .Some(CB32Word.Size)
+    }
+}

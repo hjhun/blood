@@ -21,8 +21,8 @@ repo=$PWD
 work=$(mktemp -d)
 blood load --stage-only .
 blood build --dev blood.drive.main -o "$work/blood-new"
-cp -R std examples/armv7 examples/armcheck "$work/"
-echo 'Workspace { members: ["std", "armv7", "armcheck"] }' > "$work/workspace.blood"
+cp -R std examples/armv7 examples/armcheck examples/armabi "$work/"
+echo 'Workspace { members: ["std", "armv7", "armcheck", "armabi"] }' > "$work/workspace.blood"
 cd "$work"
 ```
 
@@ -59,6 +59,27 @@ Expect ELF32, ARM, EABI5, hard-float ABI, CPU architecture v7 and
 `Tag_ABI_VFP_args: VFP registers`. The example reads two arguments and an
 environment variable, grows a vector and prints `first/second env-ok 9801`
 with exit status 0. On an armhf device run `ARMHF_TEST=env-ok ./demo first second`.
+
+## ABI, file metadata and atomics
+
+The [ABI check](../armabi/main.blood) uses a fresh directory, a filesystem
+with nanosecond timestamps, Linux statx support and a mounted procfs.
+The fixture has a fixed length and timestamp so the test detects incorrect
+field offsets even when the system call succeeds.
+
+```sh
+./blood-new build armabi.main --target linux-armv7 -o ./armabi-demo
+(
+  set -e
+  cd "$(mktemp -d)"
+  printf 'armhf!' > fixture
+  touch -d '@1700000000.123456789' fixture
+  BLOOD_RT_SCRUB=1 BLOOD_RT_NOCACHE=1 timeout 20s qemu-arm -cpu cortex-a7 \
+    -L "$ARM_ROOT/usr/arm-linux-gnueabihf" "$work/armabi-demo"
+)
+```
+
+Expect `armabi ok` after the flag, atomic operation and metadata checks.
 
 ## Threads and loopback networking
 

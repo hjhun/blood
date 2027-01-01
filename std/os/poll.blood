@@ -157,6 +157,7 @@ priv fn clamp_kevent_rc(rc: i32, limit: u64) -> u64 {
 pub enum std.os.CpuArch {
     X86_64,
     Aarch64,
+    Armv7,
 }
 
 /// `struct utsname` room for both kernels' shapes: Linux writes six 65-byte fields (390
@@ -177,15 +178,17 @@ pub shareable extern service std.os.UnameSys {
 /// The names a CPU answers to: `uname(2)`'s `machine` field spells each architecture both
 /// ways, so its reader takes this one table.
 pub const std.os.MACHINE_X86_64: [str; 2] = ["x86_64", "amd64"];
+pub const std.os.MACHINE_ARMV7: [str; 2] = ["armv7l", "armv8l"];
 pub const std.os.MACHINE_AARCH64: [str; 2] = ["aarch64", "arm64"];
 
-/// The CPU `machine` names: `x86_64` or `amd64`, and `aarch64` or `arm64`. `None` for a CPU
-/// std has no record shape for.
+/// ARMv7 and 32-bit ARMv8 Linux processes share the ARM EABI record layout.
 pub fn std.os.machine_arch(machine: str) -> Option<std.os.CpuArch> {
     if machine_named(machine, std.os.MACHINE_X86_64) {
         Option<std.os.CpuArch>.Some(std.os.CpuArch.X86_64)
     } else if machine_named(machine, std.os.MACHINE_AARCH64) {
         Option<std.os.CpuArch>.Some(std.os.CpuArch.Aarch64)
+    } else if machine_named(machine, std.os.MACHINE_ARMV7) {
+        .Some(.Armv7)
     } else {
         Option<std.os.CpuArch>.None
     }
@@ -210,6 +213,7 @@ pub fn std.os.uts_arch(name: std.os.UtsName) -> Option<std.os.CpuArch> {
 priv fn cpu_arch_of_word(word: u64) -> Option<std.os.CpuArch> {
     if word == 1 { .Some(.X86_64) }
     else if word == 2 { .Some(.Aarch64) }
+    else if word == 3 { .Some(.Armv7) }
     else { .None }
 }
 
@@ -229,19 +233,20 @@ priv fn std.rt.uts_named(name: std.os.UtsName, at: u64, names: [str; 2]) -> bool
     false
 }
 
-/// Single `uname(2)` `machine` parser returning `1` for x86_64, `2` for aarch64, or `0` when
+/// Single `uname(2)` `machine` parser returning `1` for x86_64, `2` for aarch64, `3` for ARM EABI, or `0` when
 /// unrecognized (byte 260 on Linux, byte 1024 on Darwin). Shared by [[std.os.uts_arch]] and
 /// `std/rt/futex.blood`.
 priv fn std.rt.uts_arch_word(name: std.os.UtsName) -> u64 {
     let at = if std.os.linux() { 260 } else { 1024 }
     if std.rt.uts_named(name, at, std.os.MACHINE_X86_64) { 1 }
     else if std.rt.uts_named(name, at, std.os.MACHINE_AARCH64) { 2 }
+    else if std.rt.uts_named(name, at, std.os.MACHINE_ARMV7) { 3 }
     else { 0 }
 }
 
 /// Queries the host CPU directly from the OS (`GetNativeSystemInfo` on Windows, `uname(2)` on
 /// POSIX) into a stack buffer without consulting `getenv("OS")`, returning `1` (x86_64),
-/// `2` (aarch64), or `0` (unknown/unavailable). Lives in `std.rt` so runtime callers stay
+/// `2` (aarch64), `3` (ARM EABI), or `0` (unknown/unavailable). Lives in `std.rt` so runtime callers stay
 /// step-uncounted while sharing one probe with [[std.os.uname_arch]] and [[std.rt.host_arch_word]].
 priv fn std.rt.uname_arch_word() -> u64 {
     if std.os.target() is .Windows {
@@ -307,12 +312,14 @@ priv fn linux_auxv_arch_word() -> u64 {
 namespace std
 
 /// Queries the host CPU directly from the OS without consulting `getenv("OS")`, returning `1`
-/// (x86_64), `2` (aarch64), or `0` (unknown/unavailable). On Linux, reads `getauxval(AT_PLATFORM)`
+/// (x86_64), `2` (aarch64), `3` (ARM EABI), or `0` (unknown/unavailable). On Linux, reads `getauxval(AT_PLATFORM)`
 /// first with no syscall and falls back to [[std.rt.uname_arch_word]] only when that entry is
 /// absent or unrecognized. Lives in `std.rt` so runtime callers stay step-uncounted while sharing
 /// one probe with [[std.os.host_arch_raw]] and [[std.os.host_cpu]].
 priv fn std.rt.host_arch_word() -> u64 {
     if std.os.target() is .Linux {
+        // A 64-bit kernel may report its own machine even for an ARM EABI process.
+        if std.mem.size_of<Box<u8>>() == 4 { return 3 }
         let aux = std.rt.linux_auxv_arch_word()
         if aux != 0 { return aux }
     }
@@ -350,8 +357,7 @@ pub fn std.os.host_arch() -> Option<std.os.CpuArch> needs { std.sys.Env } {
     std.os.uname_arch()
 }
 
-/// The host CPU for the two 64-bit record shapes. An unnamed host keeps the x86_64
-/// fallback. For epoll records use [[std.os.host_epoll_layout]] to include ARM EABI.
+/// The process ABI for native records. An unnamed host keeps the x86_64 fallback.
 ///
 /// A thread probes once via [[std.os.host_arch_raw]] ([[std.rt.host_cpu_word]] keeps the answer):
 /// `getauxval(AT_PLATFORM)` runs without a syscall on Linux and falls back to `uname(2)` when
@@ -361,22 +367,16 @@ pub fn std.os.host_cpu() -> std.os.CpuArch {
     if cpu_arch_of_word(std.rt.host_cpu_word()) is .Some(arch) { return arch }
     match std.os.host_arch_raw() {
         Option.Some(arch) => {
-            std.rt.set_host_cpu_word(if arch is std.os.CpuArch.Aarch64 { 2 } else { 1 });
+            std.rt.set_host_cpu_word(match arch { .X86_64 => 1, .Aarch64 => 2, .Armv7 => 3 });
             arch
         },
         Option.None => std.os.CpuArch.X86_64,
     }
 }
 
-/// ARM EABI uses the same padded epoll records as AArch64, even on a 64-bit kernel.
-/// This selector only describes the record format, never the syscall numbers.
-priv fn epoll_record_arch() -> std.os.CpuArch {
-    if std.os.linux() && std.mem.size_of<Box<u8>>() == 4 { .Aarch64 } else { std.os.host_cpu() }
-}
-
 /// The native event record layout, including 32-bit ARM EABI alignment.
 pub fn std.os.host_epoll_layout() -> std.os.EpollLayout {
-    std.os.epoll_layout(epoll_record_arch())
+    std.os.epoll_layout(std.os.host_cpu())
 }
 
 /// One `struct epoll_event` as four 32-bit words, the shape the kernel reads through a
@@ -416,7 +416,7 @@ pub struct std.os.EpollLayout {
 pub fn std.os.epoll_layout(arch: std.os.CpuArch) -> std.os.EpollLayout {
     match arch {
         std.os.CpuArch.X86_64 => std.os.EpollLayout { stride: 3, data_at: 1 },
-        std.os.CpuArch.Aarch64 => std.os.EpollLayout { stride: 4, data_at: 2 },
+        std.os.CpuArch.Aarch64 | .Armv7 => std.os.EpollLayout { stride: 4, data_at: 2 },
     }
 }
 
@@ -540,7 +540,7 @@ pub fn std.os.ep_entry_for(arch: std.os.CpuArch, events: u32, data: u64) -> std.
     let hi: u32 = (data >> 32).to_u32();
     let words: [u32; 4] = match arch {
         std.os.CpuArch.X86_64 => [events, lo, hi, 0],
-        std.os.CpuArch.Aarch64 => [events, 0, lo, hi],
+        std.os.CpuArch.Aarch64 | .Armv7 => [events, 0, lo, hi],
     };
     std.os.EpollEntry { words }
 }
@@ -653,7 +653,7 @@ priv fn ep_update_io(arch: std.os.CpuArch, ep: i32, fd: i32, add: Option<(u32, u
 
 /// Applies one `Kevent64` change to epoll instance `ep`; `0` or the `errno`.
 pub fn std.os.ep_apply(ep: i32, c: std.os.Kevent64) -> i32 needs { std.os.EpollSys, std.os.Libc } {
-    std.os.ep_apply_for(epoll_record_arch(), ep, c)
+    std.os.ep_apply_for(std.os.host_cpu(), ep, c)
 }
 
 /// `ep_apply` for `arch`: one wait's changes read the CPU once and hand it down.
@@ -708,7 +708,7 @@ pub fn std.os.ep_kevent(ident: u64, filter: i16, flags: u16, data: i64, udata: u
 pub fn std.os.epoll_wait_kevents(ep: i32, changes: [std.os.Kevent64], mut events: [std.os.Kevent64], timeout: Option<std.os.Timespec>) -> u64 needs { std.os.EpollSys, std.os.Libc } fails { std.os.Errno } {
     if !std.os.linux() { fail std.os.Errno { code: std.os.ENOSYS } };
     if events.len() == 1 { fail std.os.Errno { code: std.os.EINVAL } }
-    let arch: std.os.CpuArch = epoll_record_arch();
+    let arch: std.os.CpuArch = std.os.host_cpu();
     let wrote: u64 = 0;
     for i in 0..changes.len {
         let c: std.os.Kevent64 = changes[i];

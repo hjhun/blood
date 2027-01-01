@@ -28,6 +28,7 @@ priv fn run_cmd(
 
 priv fn win_host_target_flag_for(cpu: std.os.CpuArch) -> str {
     match cpu {
+        .Armv7 => "--target=armv7-pc-windows-msvc",
         std.os.CpuArch.Aarch64 => "--target=aarch64-pc-windows-msvc",
         std.os.CpuArch.X86_64 => "--target=x86_64-pc-windows-msvc",
     }

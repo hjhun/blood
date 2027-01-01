@@ -2470,6 +2470,7 @@ test "live Darwin embedded @export wrappers unwind held mutexes per frame before
         let cc = ir_judge_cc()
         assert cc != ""
         let triple: str = match std.os.host_cpu() {
+            .Armv7 => "armv7-apple-darwin"
             std.os.CpuArch.Aarch64 => "aarch64-apple-darwin"
             std.os.CpuArch.X86_64 => "x86_64-apple-darwin"
         }

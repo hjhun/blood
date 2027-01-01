@@ -38,7 +38,7 @@ pub shareable extern service std.sys.FsSys {
 /// cannot pass arbitrary syscall numbers while Linux binaries stay within the `GLIBC_2.27` floor
 /// (`renameat2` is `GLIBC_2.28` and absent in musl `<= 1.2.5`).
 priv shareable extern service std.os.ExchangeSys {
-    @target(os: "linux") fn renameat2_sys(nr: i64, ...olddirfd: i64, oldpath: str, newdirfd: i64, newpath: str, flags: i64) -> i64 fails { std.os.Errno } = "syscall";
+    @target(os: "linux") fn renameat2_sys(nr: i64, ...olddirfd: i32, oldpath: str, newdirfd: i32, newpath: str, flags: u32) -> i64 fails { std.os.Errno } = "syscall";
     @target(os: "macos") fn renameatx_np_sys(from_dirfd: i32, from: str, to_dirfd: i32, to: str, flags: u32) -> i32 fails { std.os.Errno } = "renameatx_np";
 }
 
@@ -422,9 +422,14 @@ pub fn std.os.exchange(from: str, to: str) needs { std.os.Libc } fails { std.os.
 
 priv fn linux_renameat2_nr() -> i64 fails { std.os.Errno } {
     match std.rt.host_cpu_word() {
+        3 => 382,
         2 => 276,
         1 => 316,
         _ => match std.os.host_arch_raw() {
+            .Some(.Armv7) => {
+                std.rt.set_host_cpu_word(3)
+                382
+            },
             .Some(.Aarch64) => {
                 std.rt.set_host_cpu_word(2)
                 276
@@ -451,12 +456,9 @@ priv fn std.os.unix_rename_at_flags(
 ) needs { std.os.Libc } fails { std.os.Errno } {
     if std.os.target() is .Linux {
         let nr = linux_renameat2_nr()?
-        let fdfd = from_dirfd.to_i64()
-        let tdfd = to_dirfd.to_i64()
-        let flags = linux_flags.to_i64()
         provide { std.os.ExchangeSys } {
             let _ = retry_eintr<i64>({ =>
-                try std.os.ExchangeSys.renameat2_sys(nr, fdfd, from, tdfd, to, flags)
+                try std.os.ExchangeSys.renameat2_sys(nr, from_dirfd, from, to_dirfd, to, linux_flags)
             })?
         }
     } else if std.os.target() is .MacOs {

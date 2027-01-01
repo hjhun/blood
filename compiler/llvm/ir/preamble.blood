@@ -423,6 +423,27 @@ pub fn c_b32_narrow_for(target: LlvmTarget, symbol: str, n: u64) -> Option<CB32N
         }
         if symbol == "pthread_getcpuclockid" && n == 2 { return c_b32([], [0], [], [], .None) }
         if symbol == "sched_getaffinity" && n == 3 { return c_b32([2], [], [1], [], .None) }
+        if symbol == "mmap" && n == 6 {
+            // mmap64 takes a 64-bit offset even on the ARM EABI.
+            return c_b32([0], [], [1], [], .Some(.MapPtr))
+        }
+        if symbol == "getcwd" && n == 2 { return c_b32([0], [], [1], [], .Some(.Ptr)) }
+        if symbol == "readlink" && n == 3 { return c_b32([0, 1], [], [2], [], .Some(.Size)) }
+        if symbol == "readlinkat" && n == 4 { return c_b32([1, 2], [], [3], [], .Some(.Size)) }
+        if symbol == "fgetxattr" && n == 4 { return c_b32([1, 2], [], [3], [], .Some(.Size)) }
+        if symbol == "copy_file_range" && n == 6 { return c_b32([1, 3], [], [4], [], .Some(.Size)) }
+        if symbol == "sendfile" && n == 4 { return c_b32([2], [], [3], [], .Some(.Size)) }
+        if symbol == "fpathconf" && n == 2 { return c_b32([], [], [], [], .Some(.Size)) }
+        if symbol == "ioctl" && n >= 2 { return c_b32([], [1], [], [], .None) }
+        if symbol == "getentropy" && n == 2 { return c_b32([0], [], [1], [], .None) }
+        if symbol == "dlopen" && n == 2 { return c_b32([0], [], [], [], .Some(.Ptr)) }
+        if symbol == "dlclose" && n == 1 { return c_b32([0], [], [], [], .None) }
+        if symbol == "localtime_r" && n == 2 { return c_b32([0, 1], [], [], [], .Some(.Ptr)) }
+        if symbol == "sigtimedwait" && n == 3 { return c_b32([0, 1, 2], [], [], [], .None) }
+        if symbol == "signal" && n == 2 { return c_b32([1], [], [], [], .Some(.MapPtr)) }
+        if (symbol == "sendmsg" || symbol == "recvmsg" || symbol == "writev") && n == 3 {
+            return c_b32([1], [], [], [], .Some(.Size))
+        }
         if symbol == "sysconf" && n == 1 { return c_b32([], [], [], [], .Some(.Size)) }
         if symbol == "syscall" && n >= 1 { return c_b32([], [0], [], [], .Some(.Size)) }
         if ((symbol == "send" || symbol == "recv") && n == 4)
