@@ -161,3 +161,44 @@ resolved A and AAAA records, received 577 bytes with HTTP 200 and rejected
 an empty trust store. The pinned client imports GLIBC_2.38. Both tests
 use the Blood AWS-LC backend. The local route leaves the published package
 and normal verification path intact.
+
+## Phase 12 — review series and regression evidence
+
+Use the local review branches or the incremental blood-armv7-review.bundle
+with upstream commit 9c9ea7bb4513a832d98dd8577c350a9288ddd021 available.
+The bundle contains three branch tips and four commits. The feature branch
+retains its merge history. The series excludes the AI-DLC notes.
+
+| Commit | Scope | Review focus |
+| --- | --- | --- |
+| 2a056ef6 (review/armv7-base) | Test fixture | Independent upstream TRE call correction |
+| f25ee65e | Runtime and compiler | Exhaustive CPU dispatch, EABI records and syscalls, pointer widths, time64, LLVM lowering, migration and tests |
+| 86a41cd9 (review/armv7-core) | Core examples, CI and targets | QEMU matrix and deployment constraints. Original upstream TLS package unchanged |
+| 3eaee561 (review/armv7-tls) | Optional web integration | Fork-specific archive, opt-in probes and source build |
+
+Check the split with the following commands in a checkout containing
+the local refs. The last comparison should list only AI-DLC documents.
+
+```sh
+git diff --exit-code 9c9ea7bb review/armv7-core -- pkg/tls
+git diff --check 9c9ea7bb review/armv7-tls
+git diff --name-only review/armv7-tls feat/linux-armv7
+```
+
+- The 27 changed test files initially had one failure. The test runner
+  identified /tmp as a checkout and rejected the DWARF object cache.
+  A clean TMPDIR under /var/tmp passed the isolated case and the combined
+  rerun. Blood reported 819 passed, zero failures and three skips, with
+  360 cached verdicts. Two Windows tests require Windows and one test
+  requires BLOOD_TEST_STD_STORE.
+- Full compiler and std lint returned 1 with 309 warnings and 18,788
+  advice entries. The corrected-base ratchet over changed compiler and
+  std files with advice included had zero new findings, 1,093 total
+  across 98 files. The full tree remains outside a zero-warning gate.
+- After dropping the unused Env requirement, the five core examples had
+  zero lint findings. The process test passed again on native x64 and
+  in arm64 and armhf guests. The v0.0.30 seed loaded the full core tree.
+  Strict kaizen and whitespace checks passed.
+- Retain experimental status. Board execution, public IPv6, Apple and
+  Windows runtime coverage remain open. Respect CONTRIBUTING.md. This
+  review series is local and no upstream submission is planned.
