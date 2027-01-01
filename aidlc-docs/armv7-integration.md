@@ -73,8 +73,22 @@ disabled. Run the [documented workload](../examples/armv7/README.md#long-running
 under a watchdog and report completion separately from launch.
 
 The revised pilot completed 11 rounds over 62 seconds with a post-network
-descriptor floor of five. The 24-hour run began in a fresh guest on
-2027-01-01 at 20:50 UTC. Completion and trends require the final log.
+descriptor floor of five. The long run began in a fresh guest on
+2027-01-01 at 20:50 UTC. At the owner's request QEMU was stopped with
+SIGTERM at 23:27:48 UTC. The final completed round measured 9,428 seconds
+(2 h 37 min 8 s). This is a partial observation. The harness returned 1
+because manual termination prevented the 24-hour completion marker.
+
+- All 1,658 consecutive rounds completed with matching mutex and atomic
+  counters and 424,448 total loopback exchanges. No workload error was
+  logged before termination.
+- Post-network descriptor floors were five throughout. Samples showed
+  five to seven threads and RSS from 2,146,304 to 2,469,888 bytes.
+  Mean RSS for the first and last 500 rounds was approximately 2,337,850
+  and 2,341,010 bytes. This small difference does not rule out slow leaks.
+- Local evidence file blood-armv7-soak.log has SHA-256
+  `d8fcdd074ee8b694f3cb72654f9d29751215237bcba8061766e4b00cc9763615`.
+  Neither a 24-hour pass nor a physical device run is claimed.
 
 ## Phase 9 — compatibility
 
@@ -202,3 +216,7 @@ git diff --name-only review/armv7-tls feat/linux-armv7
 - Retain experimental status. Board execution, public IPv6, Apple and
   Windows runtime coverage remain open. Respect CONTRIBUTING.md. This
   review series is local and no upstream submission is planned.
+
+The [fork CI run](https://github.com/hjhun/blood/actions/runs/53204375043)
+for 3f6908f1 passed all three jobs on Cortex-A7, A9 and A15. The final
+follow-up only records the endurance observations and this CI result.
