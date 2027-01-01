@@ -92,3 +92,9 @@ With BLOOD_THREADS=4, the pool ran eight batches of 16 jobs with 1,000 updates e
 The clients test completed 64 exchanges for each combination of IPv4 or IPv6 and TCP or UDP, with distinct payloads and one bound server per combination. Both user-mode 8.2 and the guest passed. The guest also passed direct epoll_pwait2. User-mode 8.2 failed that direct call and passed the ordinary poller tests with the fallback.
 
 The updated HTTPS client resolved two IPv4 and two IPv6 addresses for example.com, received HTTP 200 with 577 bytes and rejected the empty root set. External IPv6 routing was unavailable on the build host. The IPv6 loopback and DNS results cannot establish public IPv6 reachability.
+
+### Unit 3B — HTTP and TLS interoperability
+
+The [local test](../examples/armhttp/README.md) ran an ARM client against independent Node.js servers. HTTP/1.1 returned the expected body, cleartext HTTP/2 and TLS 1.3 HTTP/2 each delivered both responses, and the WebSocket server echoed the payload. With a private test CA, a certificate for a different IP produced NameMismatch and a zero-day leaf produced Expired. The tests used a fresh process with four workers, allocator scrubbing and disabled caching.
+
+Building the external probe with tls.awslc.Live stopped at the package resolver. The pinned AWS-LC v5.19.0-1 release declares no native archive for linux-armv7. Publishing a verified armhf archive with the provider's build and release process remains a dependency for production TLS. All successful TLS probes explicitly used tls.Unaudited. No checks were disabled.

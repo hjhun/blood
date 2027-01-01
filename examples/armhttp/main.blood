@@ -1,0 +1,78 @@
+/// Local interoperability checks. This example uses the unaudited TLS provider only for testing.
+namespace armhttp
+
+priv fn h1() -> bool needs { http.Client } {
+    let req = http.ClientRequest.get("http://127.0.0.1:18711/one")
+    let resp = http.Client.execute(req) ?? return false
+    resp.status == 200 && std.bytes.eq(resp.body.view_of(), b"arm-one")
+}
+
+priv fn h2(port: u16, roots: tls.TrustStore) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, http.HostLookup, tls.Tls }
+    fails { http.H2Error, http.FetchError, http.BadUrl } {
+    let url = http.Url { scheme: if port == 18712 { .Http } else { .Https }, host: "127.0.0.1", port, target: "/one" }
+    let policy = http.H2Policy { allow_http: port == 18712, allow_private_ips: true }
+    let deadline = http.read_deadline(std.sys.Clock.now(), 5000)
+    let conn = http.H2Socket.connect(url, policy, roots, http.H2Config {}, deadline)?
+    defer http.H2Socket.close(move conn)
+    let first = conn.request(move http.H2Message.request(.Get, url)?)?
+    url.target = "/two"
+    let second = conn.request(move http.H2Message.request(.Get, url)?)?
+    conn.flush(deadline)?
+    let one = false
+    let two = false
+    for i in 0..2 {
+        let .Some(.Message { stream, message }) = conn.next(deadline)? else { return false }
+        if stream == first { one = std.bytes.eq(message.body.view_of(), b"arm-one") }
+        if stream == second { two = std.bytes.eq(message.body.view_of(), b"arm-two") }
+    }
+    one && two
+}
+
+priv fn ws() -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots, http.HostLookup, tls.Tls }
+    fails { http.WsConnError } {
+    let cfg = http.WsDialConfig { allow_insecure: true, allow_private_ips: true, connect_timeout_ms: 5000 }
+    let conn = http.WsConn.connect("ws://127.0.0.1:18713/echo", [], .None, cfg)?
+    defer conn.close(http.WsClose.normal(), 5000)
+    let deadline = http.read_deadline(std.sys.Clock.now(), 5000)
+    conn.send_text("arm-echo", deadline)?
+    conn.next_event(deadline)? == .Some(http.WsEvent.Message(http.WsMessage.Text("arm-echo")))
+}
+
+priv fn rejected(port: u16, roots: tls.TrustStore, want: tls.CertError) -> bool
+    needs { std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, http.HostLookup, tls.Tls }
+    fails { http.H2Error, http.FetchError, http.BadUrl } {
+    try {
+        let _ = h2(port, roots)?
+        false
+    } catch {
+        http.FetchError.Tls { err: tls.Error.Cert { fault, .. } } => fault == want
+        _ => ?
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs }
+    fails { std.sys.IoError, http.H2Error, http.FetchError, http.BadUrl, tls.CertRejected, http.WsConnError } {
+    provide { tls.Unaudited } {
+        provide {
+            std.sys.Net.Live, std.sys.Clock.Live, std.sys.Poll.Live, std.sys.Random.Live,
+            std.sys.TlsRoots.Empty, http.LiteralLookup, std.tasks.PoolTasks,
+        } {
+            let good = provide { http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } { h1() }
+            if !good { return 1 }
+            std.sys.Stdio.write_out("http1 ok\n")?
+            if !h2(18712, tls.TrustStore.new())? { return 2 }
+            std.sys.Stdio.write_out("http2 ok\n")?
+            if !ws()? { return 3 }
+            std.sys.Stdio.write_out("websocket ok\n")?
+            let der = std.sys.Fs.read("localcert/ca.der")?
+            let roots = tls.TrustStore.new()
+            roots.insert_der(der.view_of())?
+            if !h2(18714, roots)? { return 5 }
+            std.sys.Stdio.write_out("h2 TLS ok\n")?
+            if !rejected(18715, roots, .NameMismatch)? { return 6 }
+            if !rejected(18716, roots, .Expired)? { return 7 }
+            std.sys.Stdio.write_out("mismatch and expiry rejected\n")?
+            0u8
+        }
+    }
+}

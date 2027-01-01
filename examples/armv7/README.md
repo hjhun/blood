@@ -202,3 +202,6 @@ IPv4 and IPv6 addresses. HTTPS ran over IPv4. Physical ARM hardware and
 external IPv6 connections remain unverified.
 There is no native ARMv7 compiler distribution. This target excludes
 soft-float, musl and Android.
+
+For HTTP/1.1, HTTP/2, WebSocket and negative certificate tests on loopback,
+continue with the [local interoperability example](../armhttp/README.md).
