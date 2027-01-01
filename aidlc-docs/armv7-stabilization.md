@@ -118,3 +118,16 @@ The [system test](../examples/armv7/system.md) used QEMU 8.2.2, Debian Linux 6.1
 Guest uptime has 10 ms resolution. Timing includes process startup and the timeout wrapper. The RSS samples exclude transient peaks. Emulation and concurrent host activity limit comparisons. Physical-board throughput, thermal behavior and memory pressure below 256 MiB remain unmeasured.
 
 Default cross-build file sizes in bytes were 436,728 for armfs, 565,096 for armproc and 993,772 for armcheck. The separate user-mode web probes measured 4,755,588 for armhttps and 4,101,552 for armhttp. These sizes exclude the dynamic loader and shared libraries.
+
+## Phase 5 — repeatability and review
+
+The [fork workflow](../.github/workflows/armv7.yml) checks each CPU in a separate Ubuntu 24.04 job with read-only repository permissions. The seed comes from the existing SHA-256 pin. The [support table](../examples/armv7/README.md#support-matrix) identifies which checks need full-system emulation or external services.
+
+Local rehearsal started from a clean source archive and an empty compiler cache. The v0.0.30 seed stage-loaded the workspace and built blood.drive.main. The compiler built all five core probes using Clang and LLD 18. Each CPU passed ELF and VFP inspection, exact argument and environment output, both ABI modes, the filesystem probe and eleven thread and network modes on QEMU user 8.2. The rebuilt armfs, armproc and armcheck executables matched the three guest binaries byte for byte. The lint ratchet against da12d1c found zero new findings across 47 compiler and standard library files, with 173 existing findings including advice.
+
+### Upstream review checklist
+
+* Review the compiler target and hard-float link policy against [issue 118](https://github.com/anomalyco/blood/issues/118). The fork starts from upstream commit 590b7c5.
+* Include the migration for the new std.os.CpuArch.Armv7 case and a Breaking line in the proposed change description. Review the shared compiler borrow change and the POSIX layout and syscall changes independently.
+* Retain the explicit experimental status. Collect an armhf device run, external IPv6 results and official TLS provider support before claiming those capabilities. Verify hosted CI and rerun the upstream gates on the proposed base.
+* Keep upstream submission and merging subject to owner approval.

@@ -11,7 +11,7 @@ See [`TARGET_PROFILES`](../compiler/codegen/target_profile.blood).
 | `macos-x64` | `x86_64-apple-darwin` | `exe`, `cdylib`, `dylib`, `ir` | Cross-only (15.0 floor, no CI) |
 | `linux-x64` | `x86_64-unknown-linux-gnu` | `exe`, `cdylib`, `staticlib`, `dylib`, `ir` | Tested in CI (Ubuntu 24.04); release binary |
 | `linux-arm64` | `aarch64-unknown-linux-gnu` | `exe`, `cdylib`, `staticlib`, `dylib`, `ir` | Release CI (cross-built, QEMU-smoked) |
-| `linux-armv7` | `armv7-unknown-linux-gnueabihf` | `exe`, `ir` | Experimental [armhf example](../examples/armv7/README.md) |
+| `linux-armv7` | `armv7-unknown-linux-gnueabihf` | `exe`, `ir` | Experimental [armhf support and tests](../examples/armv7/README.md#support-matrix) |
 | *(triple only)* | `x86_64-unknown-linux-musl` | `exe`, `staticlib`, `ir` | Cross-compile (needs `musl-dev` or `BLOOD_MUSL_SYSROOT`) |
 | *(triple only)* | `aarch64-unknown-linux-musl` | `exe`, `staticlib`, `ir` | Cross-compile (needs `musl-dev` or `BLOOD_MUSL_SYSROOT`) |
 | `windows-x64` | `x86_64-pc-windows-msvc` | `exe`, `cdylib`, `dylib`, `ir` | Experimental; tested in CI (`windows.yml`) |

@@ -1,0 +1,68 @@
+name: ARMv7 Linux
+on:
+  push:
+    branches: [feat/linux-armv7]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  armhf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: [cortex-a7, cortex-a9, cortex-a15]
+    env:
+      BLOOD_JOBS: 2
+      ARM_ROOT: /
+      CPU: ${{ matrix.cpu }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: .github/release/seed.sh linux-x86_64
+      - name: Install cross tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18 gcc-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user
+      - name: Build the host compiler and armhf executables
+        run: |
+          blood load --stage-only .
+          blood build --dev blood.drive.main -o "$RUNNER_TEMP/blood-new"
+          work=$(mktemp -d)
+          echo "WORK=$work" >> "$GITHUB_ENV"
+          cp -R std examples/{armv7,armabi,armfs,armcheck,armproc} "$work/"
+          cd "$work"
+          echo 'Workspace { members: ["std", "armv7", "armabi", "armfs", "armcheck", "armproc"] }' > workspace.blood
+          export BLOOD_CC="$work/armhf-clang"
+          printf '%s\n' '#!/bin/sh' 'exec clang-18 --target=armv7-unknown-linux-gnueabihf --sysroot="$ARM_ROOT" --gcc-toolchain="$ARM_ROOT/usr" -fuse-ld=lld "$@"' > "$BLOOD_CC"
+          chmod +x "$BLOOD_CC"
+          for app in armv7 armabi armfs armcheck armproc; do
+            "$RUNNER_TEMP/blood-new" build "$app.main" --target linux-armv7 -o "./$app-demo"
+          done
+      - name: Verify ABI, files, threads and loopback
+        env:
+          BLOOD_RT_SCRUB: 1
+          BLOOD_RT_NOCACHE: 1
+          BLOOD_THREADS: 4
+        run: |
+          cd "$(mktemp -d)"
+          run_arm() { timeout 45s qemu-arm -cpu "$CPU" -L "$ARM_ROOT/usr/arm-linux-gnueabihf" "$@"; }
+          readelf -h -A "$WORK/armv7-demo" > elf
+          grep -E 'Class: +ELF32$' elf
+          grep -E 'Machine: +ARM$' elf
+          grep -F 'Tag_CPU_arch: v7' elf
+          grep -F 'Version5 EABI, hard-float ABI' elf
+          grep -F 'Tag_ABI_VFP_args: VFP registers' elf
+          test "$(ARMHF_TEST=env-ok run_arm "$WORK/armv7-demo" first second)" = 'first/second env-ok 9801'
+          printf 'armhf!' > fixture
+          touch -d '@1700000000.123456789' fixture
+          run_arm "$WORK/armabi-demo"
+          TZ=EST5 run_arm "$WORK/armabi-demo" records
+          run_arm "$WORK/armfs-demo"
+          for mode in threads timeout pool stress dns tcp tcp6 udp udp6 parallel clients; do
+            run_arm "$WORK/armcheck-demo" "$mode"
+          done

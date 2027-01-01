@@ -208,3 +208,28 @@ continue with the [local interoperability example](../armhttp/README.md).
 
 Use the [full Linux guest matrix](system.md) for process creation, direct
 epoll_pwait2, constrained RAM and Cortex-A7, A9 and A15 coverage.
+
+## Support matrix
+
+| Area | Coverage | Limits |
+| --- | --- | --- |
+| Build | x86-64 Linux to glibc armhf, ARMv7-A ELF32, EABI5, VFP arguments | Executable and IR only. No ARMv7-hosted compiler. |
+| Runtime | CPU detection, atomic operations across 32-bit carry, clocks, signal handlers, random bytes, shared object loading | No native crash unwinding or C aggregate arguments by value. |
+| Files | Metadata with nanoseconds, directories, symlinks, locks, sparse I/O and mmap above 4 GiB | Use QEMU user 8.2 or the Linux guest for the mapping test. |
+| Processes | Spawn, pipes, argv, environment, exit codes and signals | Use a Linux guest to distinguish missing executables from exit 127. |
+| Concurrency | Threads, channel handoff, mutexes, worker pool and timeouts | Bounded stress with four workers. |
+| Sockets | Concurrent IPv4 and IPv6 TCP and UDP loopback, epoll_wait and epoll_pwait2 | Direct epoll_pwait2 tested in Linux guests only. |
+| External network | A and AAAA records, IPv4 HTTPS, rejection of an empty trust store | No external IPv6 route during testing. |
+| Web protocols | Local HTTP/1.1, HTTP/2, WebSocket, TLS 1.3, certificate expiry and address mismatch | Experimental tls.Unaudited. Official AWS-LC armhf archive unavailable. |
+| CPU and RAM | Two virtual cores each of Cortex-A7, A9 and A15, each at 256, 512 and 1024 MiB | [Guest measurements](../../aidlc-docs/armv7-stabilization.md#phase-4--constrained-guests). Physical devices unverified. |
+
+The [Actions workflow](../../.github/workflows/armv7.yml) runs on pushes to
+feat/linux-armv7. It uses the pinned bootstrap compiler and Ubuntu 24.04.
+It builds the five core examples, then runs the argument, ABI, filesystem,
+thread and socket checks under qemu-arm for each CPU. It only builds the
+process probe. Run the [guest matrix](system.md) separately for process and
+kernel coverage. The external HTTPS and local protocol tests are opt-in.
+
+Use a clean checkout for the initial stage-only load. In an already loaded
+workspace with local changes, use `blood load .` to validate those changes
+before rebuilding the host compiler.
