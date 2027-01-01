@@ -178,7 +178,7 @@ for pkg in verify schedule html tls http; do
   cp -R "$repo/pkg/$pkg" "$work/webtest/pkg/"
 done
 cd "$work/webtest"
-echo 'Workspace { members: ["std", "pkg/verify", "pkg/schedule", "pkg/html", "pkg/tls", "pkg/tls/io", "pkg/tls/awslc", "pkg/http", "armhttps"] }' > workspace.blood
+echo 'Workspace { members: ["std", "pkg/verify", "pkg/schedule", "pkg/html", "pkg/tls", "pkg/tls/io", "pkg/tls/awslc", "pkg/http", "pkg/http/client", "armhttps"] }' > workspace.blood
 ../blood-new build armhttps.main --target linux-armv7 -o ./armhttps-demo
 for mode in dns https untrusted; do
   BLOOD_THREADS=4 timeout 40s qemu-arm -cpu cortex-a7 \

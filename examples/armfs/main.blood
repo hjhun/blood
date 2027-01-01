@@ -1,6 +1,8 @@
 namespace armfs
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    let args = std.os.args()
+    if args.len() > 1 || (args.len() == 1 && args[0] != "range") { return 2 }
     std.sys.Fs.create_dir_mode("armfs-test", 0o700)?
     defer { try { std.sys.Fs.remove_tree("armfs-test")? } catch { std.sys.IoError { .. } => {} } }
     let path = "armfs-test/item"
@@ -21,6 +23,18 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { std
     std.sys.Fs.write_all(fd, b"head")?
     std.sys.Fs.sync(fd, .Stable)?
     if std.sys.Fs.stat_fd(fd)?.len != 4 { return 1 }
+    if args.len() == 1 {
+        let dest = "armfs-test/copy"
+        let out = std.sys.Fs.open(dest, .ReadWriteCreateNew)?
+        defer std.sys.Fs.close_quiet(move out)
+        std.sys.Fs.preallocate(out, 4096)?
+        if std.sys.Fs.stat_fd(out)?.len != 4096 { return 18 }
+        std.sys.Fs.truncate(out, 0)?
+        if std.os.copy_file_range_all(fd, out)? != .Some(4) { return 19 }
+        if !std.bytes.eq(std.sys.Fs.read(dest)?.view_of(), b"head") { return 20 }
+        std.sys.Stdio.write_out("fallocate and copy_file_range ok\n")?
+        return 0
+    }
     std.sys.Stdio.write_out("create ok\n")?
     std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?
     let other = std.sys.Fs.open(path, .ReadWrite)?

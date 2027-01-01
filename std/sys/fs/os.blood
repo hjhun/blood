@@ -42,6 +42,33 @@ priv shareable extern service std.os.ExchangeSys {
     @target(os: "macos") fn renameatx_np_sys(from_dirfd: i32, from: str, to_dirfd: i32, to: str, flags: u32) -> i32 fails { std.os.Errno } = "renameatx_np";
 }
 
+/// Raw Linux `copy_file_range(2)` via `syscall(2)`, kept private so Android builds never
+/// need Bionic's `copy_file_range` wrapper and Linux binaries stay within the `GLIBC_2.27`
+/// floor (`copy_file_range` is `GLIBC_2.27` but absent from Bionic `libc.so` through API 33).
+@target(os: "linux")
+priv shareable extern service CopyFileRangeSys {
+    // ARM EABI passes the variadic words at native width. Both offsets remain pointers to i64.
+    fn copy_file_range_armhf(
+        nr: i64,
+        ...fd_in: i32,
+        mut off_in: i64,
+        fd_out: i32,
+        mut off_out: i64,
+        len: u32,
+        flags: u32,
+    ) -> i64 fails { std.os.Errno } = "syscall"
+
+    fn copy_file_range_sys(
+        nr: i64,
+        ...fd_in: i64,
+        mut off_in: i64,
+        fd_out: i64,
+        mut off_out: i64,
+        len: u64,
+        flags: i64,
+    ) -> i64 fails { std.os.Errno } = "syscall"
+}
+
 /// Raw Linux `fallocate(2)` (`GLIBC_2.10`, musl, Android API 21+), kept private so
 /// `std.sys.FsSys` and `std.os.Libc` stay unchanged and `std.sys.SystemFs.preallocate` surfaces
 /// unsupported-filesystem errors directly instead of glibc `posix_fallocate`'s zero-write fallback.
@@ -420,27 +447,32 @@ pub fn std.os.exchange(from: str, to: str) needs { std.os.Libc } fails { std.os.
     std.os.unix_rename_at_flags(std.os.AT_FDCWD, from, std.os.AT_FDCWD, to, std.os.RENAME_EXCHANGE, std.os.RENAME_SWAP)?
 }
 
-priv fn linux_renameat2_nr() -> i64 fails { std.os.Errno } {
+/// Linux `syscall(2)` number for the current process ABI, cached in `host_cpu_word`.
+priv fn linux_arch_syscall_nr(aarch64: i64, x86_64: i64, armv7: i64) -> i64 fails { std.os.Errno } {
     match std.rt.host_cpu_word() {
-        3 => 382,
-        2 => 276,
-        1 => 316,
+        3 => armv7,
+        2 => aarch64,
+        1 => x86_64,
         _ => match std.os.host_arch_raw() {
             .Some(.Armv7) => {
                 std.rt.set_host_cpu_word(3)
-                382
+                armv7
             },
             .Some(.Aarch64) => {
                 std.rt.set_host_cpu_word(2)
-                276
+                aarch64
             },
             .Some(.X86_64) => {
                 std.rt.set_host_cpu_word(1)
-                316
+                x86_64
             },
             .None => fail std.os.Errno { code: std.os.ENOSYS },
         },
     }
+}
+
+priv fn linux_renameat2_nr() -> i64 fails { std.os.Errno } {
+    linux_arch_syscall_nr(276, 316, 382)?
 }
 
 /// Shared Linux `renameat2(2)` / macOS `renameatx_np(2)` helper with `EINTR` retry, used by
@@ -1309,10 +1341,27 @@ priv fn copy_file_range_once(
     len: u64,
 ) -> u64 needs { std.os.Libc } fails { std.os.Errno } {
     if std.os.linux() {
-        provide { std.sys.FsSys } {
+        if !linux_copy_file_range_allowed() {
+            fail std.os.Errno { code: std.os.ENOSYS }
+        }
+        let nr = linux_arch_syscall_nr(285, 326, 391)?
+        provide { CopyFileRangeSys } {
+            if std.rt.host_cpu_word() == 3 {
+                return retry_eintr<i64>({ =>
+                    try CopyFileRangeSys.copy_file_range_armhf(
+                        nr, raw_in, mut off_in, raw_out, mut off_out, len.to_u32(), 0,
+                    )
+                })?.to_u64()
+            }
             retry_eintr<i64>({ =>
-                try std.sys.FsSys.copy_file_range(
-                    raw_in, mut off_in, raw_out, mut off_out, len, 0,
+                try CopyFileRangeSys.copy_file_range_sys(
+                    nr,
+                    raw_in.to_i64(),
+                    mut off_in,
+                    raw_out.to_i64(),
+                    mut off_out,
+                    len,
+                    0,
                 )
             })?.to_u64()
         }

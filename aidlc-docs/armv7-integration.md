@@ -1,0 +1,45 @@
+# Linux armhf integration
+
+## Inception
+
+Continue the [stabilization work](armv7-stabilization.md) from hjhun/blood
+1984ae0e. Preserve the original branch during integration. Target ARMv7-A
+Linux hard-float with glibc. Record hardware and emulation results separately.
+Respect the upstream [contribution policy](../CONTRIBUTING.md).
+
+| Phase | Work | Evidence |
+| --- | --- | --- |
+| 6 | Integrate upstream dev and resolve ABI changes | Bootstrap and cross-build, targeted system and compiler tests |
+| 7 | Physical device validation | Device logs if available. Owner confirmed no board is available and requested continuing with this item unverified. |
+| 8 | Long-running stability | Per-process memory, descriptor and thread observations, error counts and duration |
+| 9 | Compatibility | Identify tested libc, kernel and CPU combinations, including failures |
+| 10 | Regression | Separate compile, link and execution results on existing targets |
+| 11 | TLS packaging | Isolate the fork dependency and document native artifact provenance |
+| 12 | Review | Organize dependencies and verification evidence. No upstream submission. |
+
+## Phase 6 — integration decisions
+
+The common ancestor is 590b7c5c. The integration joins 341 commits on upstream
+dev through 9c9ea7bb with 17 commits on the fork. Five paths had conflicts.
+
+- Follow upstream's relocation of the linker diagnostics and DWARF CLI tests.
+  Extend the architecture matches in their new locations.
+- Keep both the map length regression and the new Bionic syscall gate test.
+- Keep the pointer-sized pthread entry adapter and the upstream pool exit cleanup.
+- Select renameat2 and copy_file_range independently. The ARM EABI syscall
+  numbers are 382 and 391. Pass descriptors, length and flags in 32-bit words
+  and pass the two offsets as pointers to 64-bit integers. Use fallocate64 for
+  the upstream preallocation path.
+
+Upstream also changed the task pool provider to std.tasks.Tasks.Live and
+split live HTTP functions into http.client. The device probes and workspace
+lists use those names. The pinned v0.0.30 compiler successfully built the
+integrated compiler through tools/stage-bootstrap-ws.sh. That compiler built
+all five core programs and both web programs. Six focused tests passed for
+the ARM LLVM profile, mapping sizes and the Bionic syscall gate. The ABI
+program passed both modes under QEMU user 8.2. The two-core Cortex-A7 guest
+with 256 MiB and Debian Linux 6.1 passed all 17 invocations, including range.
+The external probe got HTTP 200 with 577 bytes and rejected an empty root
+store. The local HTTP/1.1, HTTP/2, WebSocket, TLS 1.3, mismatch and expiry
+checks passed. Use the integrated compiler on PATH for blood-dev lint
+comparisons because the seed cannot parse the linux-armv7 archive target.

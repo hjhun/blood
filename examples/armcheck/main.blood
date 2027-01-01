@@ -184,10 +184,10 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Threads, std.sys
     let args = std.os.args()
     if args.len() != 1 { return 2 }
     let ok = match args[0] {
-        "clients" => provide { std.tasks.PoolTasks } {
+        "clients" => provide { std.tasks.Tasks.Live } {
             clients(false, false)? && clients(true, false)? && clients(false, true)? && clients(true, true)?
         }
-        "stress" => provide { std.tasks.PoolTasks } { stress()? }
+        "stress" => provide { std.tasks.Tasks.Live } { stress()? }
         "pwait" => provide { std.os.EpollSys } { pwait() ?? false }
         "threads" => threads()?
         "timeout" => {
@@ -198,7 +198,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Threads, std.sys
             std.sync.WaitFlag.close(move flag)
             expired && ready
         }
-        "pool" => provide { std.tasks.PoolTasks } { pool() }
+        "pool" => provide { std.tasks.Tasks.Live } { pool() }
         "dns" => {
             let local = std.sys.Dns.resolve("localhost")?
             local.contains("127.0.0.1") || local.contains("::1")

@@ -9,7 +9,7 @@ for each run. The local checks require OpenSSL 3, Node.js and the ws package
 ```sh
 cd "$work/webtest"
 cp -R "$repo/examples/armhttp" .
-echo 'Workspace { members: ["std", "pkg/verify", "pkg/schedule", "pkg/html", "pkg/tls", "pkg/tls/io", "pkg/tls/awslc", "pkg/http", "armhttps", "armhttp"] }' > workspace.blood
+echo 'Workspace { members: ["std", "pkg/verify", "pkg/schedule", "pkg/html", "pkg/tls", "pkg/tls/io", "pkg/tls/awslc", "pkg/http", "pkg/http/client", "armhttps", "armhttp"] }' > workspace.blood
 ../blood-new build armhttp.main --target linux-armv7 -o ./http3
 ```
 

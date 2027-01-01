@@ -437,6 +437,7 @@ test "ARMv7 uses 32-bit arena lengths and glibc time64 and large-file symbols" {
     assert target_c_symbol_alias(.Armv7Linux, "clock_gettime") == .Some("__clock_gettime64")
     assert target_c_symbol_alias(.Armv7Linux, "nanosleep") == .Some("__nanosleep64")
     assert target_c_symbol_alias(.Armv7Linux, "pread") == .Some("pread64")
+    assert target_c_symbol_alias(.Armv7Linux, "fallocate") == .Some("fallocate64")
     assert target_c_symbol_alias(.Armv7Linux, "pwrite") == .Some("pwrite64")
     assert target_c_symbol_alias(.Aarch64Linux, "clock_gettime") is .None
 }

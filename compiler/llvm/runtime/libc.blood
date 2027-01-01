@@ -52,6 +52,7 @@ pub fn target_c_symbol_alias(t: LlvmTarget, symbol: str) -> Option<str> {
             "wait4" => .Some("__wait4_time64")
             "getrlimit" => .Some("getrlimit64")
             "mmap" => .Some("mmap64")
+            "fallocate" => .Some("fallocate64")
             "posix_fallocate" => .Some("posix_fallocate64")
             "posix_fadvise" => .Some("posix_fadvise64")
             "sendfile" => .Some("sendfile64")

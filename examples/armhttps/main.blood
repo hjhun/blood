@@ -30,10 +30,10 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Dns } fails { st
             for addr in addrs { std.sys.Stdio.write_out("example.com $addr\n")? }
             0u8
         }
-        "https" => provide { tls.awslc.Sys, tls.awslc.Live, http.Client.Host } { request(false)? }
+        "https" => provide { tls.awslc.Sys, tls.awslc.Live, http.client.Host } { request(false)? }
         "untrusted" => provide {
             std.sys.Net.Live, std.sys.Clock.Live, std.sys.Poll.Live, std.sys.Random.Live,
-            std.tasks.PoolTasks, http.DnsLookup, std.sys.TlsRoots.Empty, tls.awslc.Sys, tls.awslc.Live, http.Client.Live
+            std.tasks.Tasks.Live, http.client.HostLookup.Dns, std.sys.TlsRoots.Empty, tls.awslc.Sys, tls.awslc.Live, http.client.Live
         } { request(true)? }
         _ => 2u8
     }

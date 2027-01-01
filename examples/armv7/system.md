@@ -20,7 +20,7 @@ device tree is under usr/lib/linux-image-*/ in the extracted tree.
 
 Run the following block once per fresh directory. The guest runs from an
 initramfs with tmpfs scratch space, loopback and no external NIC or host
-filesystem mounts. Each VM must finish all 16 tests. The summary gives
+filesystem mounts. Each VM must finish all 17 tests. The summary gives
 MemTotal in KiB, mean elapsed milliseconds over three stress runs and the
 largest final stress RSS sample in bytes. Keep the serial logs for diagnosis.
 
@@ -50,6 +50,8 @@ for test in armfs-demo armproc-demo; do
   timeout 25 "/$test"
   echo "RESULT $test $?"
 done
+timeout 25 /armfs-demo range
+echo "RESULT range $?"
 /bin/busybox ip link set lo up
 export BLOOD_THREADS=4
 for mode in threads timeout pool stress stress stress pwait dns tcp tcp6 udp udp6 parallel clients; do
@@ -74,7 +76,7 @@ for cpu in a7 a9 a15; do
       -kernel "$KERNEL" -initrd guest.gz -append "console=ttyAMA0 rdinit=/init panic=1 loglevel=5" \
       > "$log" 2>&1
     grep -q VM_DONE "$log"
-    [[ $(grep -c '^RESULT .* 0[[:space:]]*$' "$log") == 16 ]]
+    [[ $(grep -c '^RESULT .* 0[[:space:]]*$' "$log") == 17 ]]
     awk '/MemTotal/ {mem=$2} /^TIME stress/ {s+=$4-$3; n++}
          /^mutex=/ {split($4,a,"/"); if(a[2]+0>rss) rss=a[2]+0}
          END {if(n!=3 || !rss) exit 1; printf "%s %d %.0f %d\n", FILENAME, mem, s*1000/n, rss}' "$log"
@@ -87,3 +89,9 @@ failures for CPUs 2 and 3 with the requested two virtual CPUs. Check for two
 CPU part lines per boot (0xc07, 0xc09 or 0xc0f). Display and PCI devices are
 unused. The dns case resolves localhost via /etc/hosts. External name lookup
 and HTTPS have separate [user-mode tests](README.md#external-dns-and-https).
+
+The integrated branch adds a seventeenth invocation, armfs-demo range. It
+requires fallocate and copy_file_range to succeed on the guest's tmpfs.
+The probe checks the allocated size, copied byte count and destination
+contents. Use a full Linux guest because user-mode emulation can return
+ENOSYS for the raw syscall.
