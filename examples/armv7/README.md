@@ -19,8 +19,11 @@ compiler's installed standard library would omit the ARMv7 runtime changes.
 ```sh
 repo=$PWD
 work=$(mktemp -d)
-blood load --stage-only .
-blood build --dev blood.drive.main -o "$work/blood-new"
+sh tools/stage-bootstrap-ws.sh "$work/bootstrap"
+(
+  cd "$work/bootstrap" && blood load --stage-only . &&
+    blood build --dev blood.drive.main -o "$work/blood-new"
+)
 cp -R std examples/armv7 examples/armcheck examples/armabi examples/armfs examples/armproc "$work/"
 echo 'Workspace { members: ["std", "armv7", "armcheck", "armabi", "armfs", "armproc"] }' > "$work/workspace.blood"
 cd "$work"
@@ -232,6 +235,6 @@ process probe. The A7 job also links both AWS-LC probes, reusing the
 verified archive offline for the second build. Run the [guest matrix](system.md) separately for process and
 kernel coverage. The external HTTPS and local protocol tests are opt-in.
 
-Use a clean checkout for the initial stage-only load. In an already loaded
-workspace with local changes, use `blood load .` to validate those changes
-before rebuilding the host compiler.
+The v0.0.30 seed cannot parse the new linux-armv7 native archive target in
+the full workspace. Always bootstrap in a fresh directory as above. Use the
+resulting blood-new compiler for the full checkout and the web examples.

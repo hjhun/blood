@@ -30,8 +30,9 @@ jobs:
           sudo apt-get install -y clang-18 lld-18 gcc-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user
       - name: Build the host compiler and armhf executables
         run: |
-          blood load --stage-only .
-          blood build --dev blood.drive.main -o "$RUNNER_TEMP/blood-new"
+          sh tools/stage-bootstrap-ws.sh "$RUNNER_TEMP/bootstrap"
+          (cd "$RUNNER_TEMP/bootstrap" && blood load --stage-only . &&
+            blood build --dev blood.drive.main -o "$RUNNER_TEMP/blood-new")
           work=$(mktemp -d)
           echo "WORK=$work" >> "$GITHUB_ENV"
           cp -R std examples/{armv7,armabi,armfs,armcheck,armproc} "$work/"
