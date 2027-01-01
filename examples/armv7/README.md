@@ -205,3 +205,6 @@ soft-float, musl and Android.
 
 For HTTP/1.1, HTTP/2, WebSocket and negative certificate tests on loopback,
 continue with the [local interoperability example](../armhttp/README.md).
+
+Use the [full Linux guest matrix](system.md) for process creation, direct
+epoll_pwait2, constrained RAM and Cortex-A7, A9 and A15 coverage.

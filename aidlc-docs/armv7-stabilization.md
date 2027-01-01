@@ -98,3 +98,23 @@ The updated HTTPS client resolved two IPv4 and two IPv6 addresses for example.co
 The [local test](../examples/armhttp/README.md) ran an ARM client against independent Node.js servers. HTTP/1.1 returned the expected body, cleartext HTTP/2 and TLS 1.3 HTTP/2 each delivered both responses, and the WebSocket server echoed the payload. With a private test CA, a certificate for a different IP produced NameMismatch and a zero-day leaf produced Expired. The tests used a fresh process with four workers, allocator scrubbing and disabled caching.
 
 Building the external probe with tls.awslc.Live stopped at the package resolver. The pinned AWS-LC v5.19.0-1 release declares no native archive for linux-armv7. Publishing a verified armhf archive with the provider's build and release process remains a dependency for production TLS. All successful TLS probes explicitly used tls.Unaudited. No checks were disabled.
+
+## Phase 4 — constrained guests
+
+The [system test](../examples/armv7/system.md) used QEMU 8.2.2, Debian Linux 6.1.176-1 armmp, Ubuntu armhf glibc 2.39, two CPUs and four Blood workers. CPU part numbers matched the requested models in every boot. A7 and A15 used virt. A9 required vexpress-a9 and a non-LPAE kernel, so the same Debian kernel ran on all three. Every guest passed all 16 invocations, including three separate stress processes. All 27 stress runs retained four descriptors, completed 128,000 mutex updates and reached 4,295,095,295 on the atomic counter.
+
+| CPU | RAM MiB | MemTotal KiB | Mean stress ms | Largest final RSS bytes |
+| --- | ---: | ---: | ---: | ---: |
+| A7 | 256 | 240940 | 220 | 2203648 |
+| A7 | 512 | 500588 | 223 | 2187264 |
+| A7 | 1024 | 1019916 | 227 | 2220032 |
+| A9 | 256 | 241756 | 240 | 2211840 |
+| A9 | 512 | 501404 | 267 | 2211840 |
+| A9 | 1024 | 1020732 | 260 | 2281472 |
+| A15 | 256 | 240940 | 243 | 2203648 |
+| A15 | 512 | 500588 | 250 | 2207744 |
+| A15 | 1024 | 1019916 | 250 | 2199552 |
+
+Guest uptime has 10 ms resolution. Timing includes process startup and the timeout wrapper. The RSS samples exclude transient peaks. Emulation and concurrent host activity limit comparisons. Physical-board throughput, thermal behavior and memory pressure below 256 MiB remain unmeasured.
+
+Default cross-build file sizes in bytes were 436,728 for armfs, 565,096 for armproc and 993,772 for armcheck. The separate user-mode web probes measured 4,755,588 for armhttps and 4,101,552 for armhttp. These sizes exclude the dynamic loader and shared libraries.
