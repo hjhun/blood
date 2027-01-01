@@ -3925,14 +3925,14 @@ priv fn mk_wait_siginfo(linux: bool, signo: i32, code: i32, pid: i32, status: i3
     let info: std.sys.WaitSigInfo = std.sys.WaitSigInfo.zero()
     info.signo = signo
     info.code = code
-    if linux {
-        // Populate Darwin slots with decoys so Linux decoding cannot read them by mistake.
+    if linux && std.mem.size_of<Box<u8>>() == 8 {
+        // Populate the unpadded slots with decoys.
         info.word3 = 0x5555_1111i32
         info.word4 = pid
         info.word5 = 0x5555_2222i32
         info.word6 = status
     } else {
-        // Populate Linux slots with decoys so Darwin decoding cannot read them by mistake.
+        // Populate the Linux LP64 slots with decoys.
         info.word3 = pid
         info.word4 = 0x6666_3333i32
         info.word5 = status
@@ -4085,8 +4085,8 @@ test "waitid WNOWAIT pins exited and signaled children unreaped until waitpid" {
             assert rc == 0i32
             assert raw.signo == std.os.SIGCHLD
             assert raw.code == std.sys.CLD_EXITED
-            let raw_pid: i32 = if std.os.linux() { raw.word4 } else { raw.word3 }
-            let raw_status: i32 = if std.os.linux() { raw.word6 } else { raw.word5 }
+            let raw_pid: i32 = if std.os.linux() && std.mem.size_of<Box<u8>>() == 8 { raw.word4 } else { raw.word3 }
+            let raw_status: i32 = if std.os.linux() && std.mem.size_of<Box<u8>>() == 8 { raw.word6 } else { raw.word5 }
             assert raw_pid == pid
             assert raw_status == 42i32
             assert std.sys.ProcSys.kill(pid, 0i32) == 0i32

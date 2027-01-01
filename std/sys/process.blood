@@ -10,8 +10,8 @@
 namespace std;
 
 /// A `posix_spawn_file_actions_t` as `posix_spawn_file_actions_init` fills it, kept as words
-/// because the layout differs by host: one opaque pointer on Darwin, and 80 bytes on glibc
-/// Linux — two ints, a heap `__actions` pointer and 64 of pad — so 96 bytes hold every host's
+/// because the layout differs by host: one opaque pointer on Darwin and 80 bytes on glibc
+/// LP64 or 76 on glibc armhf. The 96-byte buffer holds every supported host's
 /// object. Zeroed words are a live empty set the host's calls accept, and copies share the
 /// words, so the host's heap pointer inside them stays the one set.
 @derive(Copy)
@@ -51,10 +51,10 @@ pub struct std.sys.SpawnStatus {
 }
 
 /// POSIX `siginfo_t` buffer passed to [[std.sys.ProcSys.waitid]], 128 bytes and 8-byte aligned
-/// (`sizeof(siginfo_t) == 128` on LP64 Linux, `104` on Darwin; `alignof == 8` on both).
+/// (`sizeof(siginfo_t) == 128` on Linux and `104` on Darwin).
 /// `signo`, `errno_val`, and `code` sit at byte offsets `0`, `4`, and `8` on both targets.
 /// LP64 Linux inserts a 4-byte pad at offset `12`, so `si_pid` and `si_status` sit at `word4`
-/// (`16`) and `word6` (`24`) on Linux, versus `word3` (`12`) and `word5` (`20`) on Darwin.
+/// (`16`) and `word6` (`24`). Linux armhf and Darwin use `word3` (`12`) and `word5` (`20`).
 /// Always zero-initialize with [[std.sys.WaitSigInfo.zero]] before calling `waitid`.
 @repr(C)
 pub struct std.sys.WaitSigInfo {
@@ -343,11 +343,12 @@ pub shareable extern service std.sys.ProcSys {
 /// `Exit.Signal` when `1..=255`, and any other `si_code` or out-of-range signal maps to
 /// `Exit.Unknown` (matching [[std.sys.wait_exit]]).
 pub fn std.sys.decode_waitid_siginfo(linux: bool, info: std.sys.WaitSigInfo) -> Option<std.sys.WaitIdInfo> {
-    let pid: i32 = if linux { info.word4 } else { info.word3 };
+    let padded = linux && std.mem.size_of<Box<u8>>() == 8
+    let pid: i32 = if padded { info.word4 } else { info.word3 };
     if pid <= 0i32 {
         return Option.None
     };
-    let raw_status: i32 = if linux { info.word6 } else { info.word5 };
+    let raw_status: i32 = if padded { info.word6 } else { info.word5 };
     let exit: std.sys.Exit = if info.code == std.sys.CLD_EXITED {
         std.sys.Exit.Code { code: (raw_status & 255i32).to_u8() }
     } else if info.code == std.sys.CLD_KILLED || info.code == std.sys.CLD_DUMPED {

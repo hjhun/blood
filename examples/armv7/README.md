@@ -21,8 +21,8 @@ repo=$PWD
 work=$(mktemp -d)
 blood load --stage-only .
 blood build --dev blood.drive.main -o "$work/blood-new"
-cp -R std examples/armv7 examples/armcheck examples/armabi examples/armfs "$work/"
-echo 'Workspace { members: ["std", "armv7", "armcheck", "armabi", "armfs"] }' > "$work/workspace.blood"
+cp -R std examples/armv7 examples/armcheck examples/armabi examples/armfs examples/armproc "$work/"
+echo 'Workspace { members: ["std", "armv7", "armcheck", "armabi", "armfs", "armproc"] }' > "$work/workspace.blood"
 cd "$work"
 ```
 
@@ -105,6 +105,22 @@ requested at 4 GiB + 64 KiB in both Blood and a C control.
 
 Expect `oversize=12` (ENOMEM) and `armfs ok`. A short mapping at a large
 file offset must succeed. Mapping the entire range must fail cleanly.
+
+## Processes and runtime services
+
+Build with `./blood-new build armproc.main --target linux-armv7 -o ./armproc-demo`.
+Run inside an armhf Linux system, including a full-system QEMU guest, with
+procfs, /bin/sh, /bin/cat and /bin/sleep available.
+
+```sh
+ARMHF_TEST=parent BLOOD_RT_SCRUB=1 BLOOD_RT_NOCACHE=1 timeout 30s ./armproc-demo
+```
+
+Expect `armproc ok`. The [test](../armproc/main.blood) distinguishes a
+missing program from one that exits 127. QEMU user mode 5.2 and 8.2
+reported the latter in both cases, even with a C control. Use a guest
+kernel for this test. The loader check calls getpid from libc through
+a function pointer. The FFI declarations are local to this example.
 
 ## Threads and loopback networking
 

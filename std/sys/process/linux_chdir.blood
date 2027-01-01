@@ -535,6 +535,23 @@ priv fn linux_prepare_fork_fds(
     fds.error_pipe.write = lift_above_stdio(fds.error_pipe.write)?
 }
 
+/// Native, null-terminated char** for execve. Keep u64 alignment for LP64
+/// and pack two little-endian addresses per word on armhf. The search
+/// candidates stay in Blood's internal u64 format.
+priv fn fork_exec_words(base: u64, offsets: Vec<u64>, width: u64) -> Vec<u64> {
+    let words: Vec<u64> = Vec.with_capacity(offsets.len() + 1)
+    for i in 0..offsets.len() {
+        let addr = base + offsets[i]
+        if width == 4 && i % 2 == 1 {
+            words[i / 2] = words[i / 2] | (addr << 32)
+        } else {
+            words.push(addr)
+        }
+    }
+    words.push(0u64)
+    words
+}
+
 /// Runs the Linux `fork` + `chdir` + `execve` fallback with descriptors prepared by
 /// [[linux_prepare_fork_fds]]. Consumes `fds.error_pipe` once `fork` succeeds; the caller closes
 /// remaining descriptors via [[linux_fork_fds_close]]. Returns `0` (writing `pid`) or an errno.
@@ -568,12 +585,9 @@ priv fn linux_fork_exec_prepared(
         Option.None => linux_append_path_candidates(mut buf, mut cand_offs, cmd.program, Option.None),
     };
     let base: u64 = fork_u8_slice_ptr(buf.view_of());
-    let argv_ptrs: Vec<u64> = Vec.with_capacity(argv_offs.len() + 1u64);
-    for i in 0u64..argv_offs.len() { argv_ptrs.push(base + argv_offs[i]) }
-    argv_ptrs.push(0u64);
-    let envp_ptrs: Vec<u64> = Vec.with_capacity(envp_offs.len() + 1u64);
-    for i in 0u64..envp_offs.len() { envp_ptrs.push(base + envp_offs[i]) }
-    envp_ptrs.push(0u64);
+    let width = std.mem.size_of<Box<u8>>()
+    let argv_ptrs = fork_exec_words(base, argv_offs, width)
+    let envp_ptrs = fork_exec_words(base, envp_offs, width)
     let cand_ptrs: Vec<u64> = Vec.with_capacity(cand_offs.len() + 1u64);
     for i in 0u64..cand_offs.len() { cand_ptrs.push(base + cand_offs[i]) }
     cand_ptrs.push(0u64);

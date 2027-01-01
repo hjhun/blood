@@ -1,0 +1,5 @@
+Package {
+    name: "armproc"
+    entry: "armproc.main"
+    ffi: Ffi { symbols: ["dlopen", "dlsym", "dlclose", "@indirect"] }
+}

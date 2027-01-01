@@ -1,0 +1,114 @@
+namespace armproc
+
+priv shareable extern service Loader {
+    fn dlopen(path: std.ffi.CStr, flags: i32) -> u64 = "dlopen"
+    fn dlsym(handle: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+    fn dlclose(handle: u64) -> i32 = "dlclose"
+    @indirect fn call_pid(fp: u64) -> i32
+}
+
+priv fn loader() -> bool needs { std.sys.Process, Loader } {
+    let absent = Loader.dlopen(c"libblood_missing_armhf_test.so", 2)
+    if absent != 0 { let _ = Loader.dlclose(absent); return false }
+    let handle = Loader.dlopen(c"libc.so.6", 2)
+    if handle == 0 { return false }
+    let missing = Loader.dlsym(handle, c"__blood_missing_armhf_symbol")
+    let f = Loader.dlsym(handle, c"getpid")
+    let good = missing == 0 && f != 0 && Loader.call_pid(f) == std.sys.Process.pid().to_i32()
+    Loader.dlclose(handle) == 0 && good
+}
+
+priv fn shell(script: str) -> std.sys.Command {
+    let cmd = std.sys.command("/bin/sh")
+    std.sys.arg(mut cmd, "-c")
+    std.sys.arg(mut cmd, script)
+    cmd.timeout_ns = 3000000000
+    cmd
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Signals } fails { std.sys.IoError, std.os.Errno } {
+    let start = std.sys.Clock.now()
+    std.sys.Clock.sleep(std.time.millis(10))
+    let elapsed = std.sys.Clock.now() - start
+    if elapsed < 10000000 || std.sys.Clock.wall().ns <= 0 { return 8 }
+    let first = std.sys.Random.bytes(513)?
+    let second = std.sys.Random.bytes(513)?
+    if first.len() != 513 || second.len() != 513 || std.bytes.eq(first.view_of(), second.view_of()) { return 9 }
+    std.sys.Stdio.write_out("clock and random ok\n")?
+    let loaded = provide { std.Unsafe, Loader } { loader() }
+    if !loaded { return 10 }
+    std.sys.Stdio.write_out("loader ok\n")?
+    let cmd = shell("printf '%s' \"$$ARMHF_TEST\"; printf stderr >&2; exit 7")
+    cmd.env = .Some(["ARMHF_TEST=child"])
+    let out = std.sys.Process.run_status(cmd)?
+    std.sys.Stdio.write_out("stdout=${out.stdout} stderr=${out.stderr}\n")?
+    if !(out.status is .Code { code: 7 }) || out.stdout != "child" || out.stderr != "stderr" { return 1 }
+    std.sys.Stdio.write_out("capture ok\n")?
+    let child = std.sys.spawn_io(shell("exit 42"), std.sys.SpawnOptions {
+        stdin: std.sys.StdinMode.Pipe, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true,
+    })?
+    let pid = child.pid().to_i32()
+    child.close_stdin()
+    let seen = try {
+        provide { std.sys.ProcSys } {
+            std.sys.wait_no_reap(std.sys.P_PID, pid, false)?
+        }
+    } catch { e => { std.sys.IoChild.abort(move child); fail e } }
+    let exit = child.wait()?
+    if !(exit is .Code { code: 42 }) { return 2 }
+    if seen is .Some(info) {
+        std.sys.Stdio.write_out("pid=$pid seen=${info.pid}\n")?
+        if info.pid != pid || info.exit != exit { return 4 }
+    } else { return 3 }
+    std.sys.Stdio.write_out("waitid ok\n")?
+    let input = std.sys.spawn_stdin(std.sys.command("/bin/cat"))?
+    let write_error: Option<std.sys.IoError> = try {
+        input.write_all(b"abc\n123\n")?
+        .None
+    } catch { e => .Some(e) }
+    if write_error is .Some(e) { input.abort(); fail e }
+    let result = input.close()?
+    if result.stdout != "abc\n123\n" || result.stderr != "" || !(result.status is .Code { code: 0 }) { return 5 }
+    std.sys.Stdio.write_out("pipe ok\n")?
+    let dir = shell("printf '%s' \"$$ARMHF_TEST\"; pwd")
+    dir.cwd = "/"
+    let output = std.sys.Process.run_status(dir)?
+    if output.stdout != "parent/\n" || !(output.status is .Code { code: 0 }) { return 6 }
+    std.sys.Stdio.write_out("cwd ok\n")?
+    let killed = std.sys.Process.run_status(shell("kill -TERM $$$$"))?
+    if !(killed.status is .Signal { number: 15 }) { return 7 }
+    std.sys.Stdio.write_out("signal ok\n")?
+    let watch = std.sys.Signals.open([.Usr1])?
+    defer { std.sys.Signals.close(move watch) ?? () }
+    std.sys.Process.kill(std.sys.Process.pid().to_u64(), std.os.SIGUSR1)?
+    if !(std.sys.Signals.wait(watch, .Some(1000000000))? is .Some(.Usr1)) { return 13 }
+    std.sys.Stdio.write_out("watch ok\n")?
+    let deliberate = std.sys.Process.run_status(shell("exit 127"))?
+    if !(deliberate.status is .Code { code: 127 }) { return 14 }
+    let timed = shell("exec /bin/sleep 4")
+    timed.timeout_ns = 150000000
+    let expired = try {
+        let _ = std.sys.Process.run_status(timed)?
+        false
+    } catch {
+        std.sys.IoError { kind: .TimedOut, .. } => true
+        std.sys.IoError { .. } => false
+    }
+    if !expired { return 15 }
+    std.sys.Stdio.write_out("timeout ok\n")?
+    let count = std.sys.Fs.list("/proc/self/fd")?.len()
+    for _i in 0..8 {
+        let missing = try {
+            let _ = std.sys.Process.run_status(std.sys.command("/__blood_missing_armhf_program"))?
+            std.sys.Stdio.write_out("missing command returned an output\n")?
+            false
+        } catch {
+            std.sys.IoError { kind: .NotFound, .. } => true
+            e => { std.sys.Stdio.write_out("missing: $e\n")?; false }
+        }
+        if !missing { return 11 }
+    }
+    if std.sys.Fs.list("/proc/self/fd")?.len() != count { return 12 }
+    std.sys.Stdio.write_out("armproc ok\n")?
+    0
+}
